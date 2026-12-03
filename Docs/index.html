@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Monitor de Línea RMS</title>
+    <style>
+        body { font-family: sans-serif; background: #ecf0f1; text-align: center; }
+        .container { max-width: 800px; margin: 0 auto; padding: 20px; }
+        .card { background: white; padding: 15px; border-radius: 10px; margin: 10px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); display: inline-block; min-width: 250px; vertical-align: top;}
+        .value { font-size: 2rem; font-weight: bold; color: #2c3e50; }
+        .label { color: #7f8c8d; text-transform: uppercase; font-size: 0.8rem; margin-top: 5px;}
+        .s1 { border-top: 5px solid #27ae60; }
+        .registro { border-top: 5px solid #3498db; }
+        
+        .settings { border-top: 5px solid #8e44ad; display: block; margin: 10px auto; max-width: 500px; }
+        .calibracion { border-top: 5px solid #e67e22; display: block; margin: 10px auto; max-width: 500px; }
+        .inputs-group { margin: 10px 0; }
+        .inputs-group input { width: 60px; text-align: center; padding: 5px; margin: 0 5px; border: 1px solid #ccc; border-radius: 4px; }
+        .inputs-group select { padding: 6px; margin: 0 5px; border: 1px solid #ccc; border-radius: 4px; font-size: 0.9rem; }
+        
+        .btn { color: white; border: none; padding: 10px 15px; border-radius: 4px; cursor: pointer; margin-top: 10px; font-weight: bold; font-size: 0.9rem;}
+        .btn-purple { background-color: #8e44ad; } .btn-purple:hover { background-color: #732d91; }
+        .btn-orange { background-color: #e67e22; } .btn-orange:hover { background-color: #d35400; }
+        .btn-gray { background-color: #7f8c8d; margin-top: 20px;} .btn-gray:hover { background-color: #95a5a6; }
+        .btn-blue { background-color: #2980b9; } .btn-blue:hover { background-color: #3498db; }
+        
+        .btn-start { background-color: #27ae60; padding: 15px 25px; font-size: 1.1rem;} 
+        .btn-start:hover { background-color: #2ecc71; }
+        .btn-stop { background-color: #e74c3c; padding: 15px 25px; font-size: 1.1rem;} 
+        .btn-stop:hover { background-color: #c0392b; }
+
+        #timer_display { font-size: 3rem; font-weight: bold; color: #34495e; margin: 10px 0; font-family: monospace;}
+        
+        .msg-container { min-height: 80px; margin: 10px 0; }
+        #status_msg { font-size: 2.5rem; font-weight: bold; color: #27ae60; display: none; animation: blinker 0.8s linear infinite; }
+        #line_down_msg { font-size: 2.5rem; font-weight: bold; color: #e74c3c; display: none; background: #fadbd8; padding: 10px; border-radius: 8px; border: 2px solid #e74c3c;}
+        
+        .filename-input { padding: 8px; margin: 10px 0; border: 1px solid #bdc3c7; border-radius: 4px; text-align: center; font-size: 1rem;}
+
+        .fase-input { width: 70px !important; }
+
+        @keyframes blinker { 50% { opacity: 0; } }
+    </style>
+</head>
+<body>
+    <h2>Monitor de Línea</h2>
+    <div class="container">
+        
+        <div class="msg-container">
+            <div id="status_msg">¡ESTOY VIVO!</div>
+            <div id="line_down_msg">¡LA LÍNEA ESTÁ CAÍDA!</div>
+        </div>
+
+        <div class="card settings">
+            <div class="label" style="font-size: 1rem; color: #8e44ad; font-weight: bold;">Configuración del Sistema</div>
+            <div id="timer_display">00:00:00</div>
+            <hr style="border: 0; border-top: 1px solid #eee; margin: 15px 0;">
+            <div class="label">Intervalo de Heartbeat</div>
+            <div class="inputs-group">
+                <label>Hora: <input type="number" id="h" min="0" value="0"></label>
+                <label>Minutos: <input type="number" id="m" min="0" value="1"></label>
+                <label>Segundos: <input type="number" id="s" min="0" value="0"></label>
+            </div>
+            <div class="label" style="margin-top: 15px;">Umbral de Voltaje (RMS)</div>
+            <div class="inputs-group">
+                <label>Valor (V): <input type="number" step="0.1" id="th" value="1.0"></label>
+            </div>
+            <button class="btn btn-purple" onclick="saveConfig()">Guardar Configuración</button>
+        </div>
+
+        <div class="card calibracion">
+            <div class="label" style="font-size: 1rem; color: #e67e22; font-weight: bold;">Calibración</div>
+            
+            <div class="inputs-group">
+                <label>Voltaje de Calibración (V): <input type="number" step="0.1" id="v_linea_input" value="110.0" style="width: 80px;"></label>
+            
+            <button class="btn btn-orange" onclick="calibrate()">Calibrar</button>
+            </div>
+            <hr style="border: 0; border-top: 1px solid #eee; margin: 15px 0;">
+            
+            <div class="label" style="font-size: 1rem; color: #e67e22; font-weight: bold;">Filtro ema</div>            
+            <div class="inputs-group">
+                <label>Alpha (0.01 - 1.0): <input type="number" step="0.01" min="0.01" max="1.0" id="alpha_input" value="0.10"></label>
+            <button class="btn btn-orange" onclick="aplicarAlpha()">Aplicar</button>
+            </div>
+
+            <hr style="border: 0; border-top: 1px solid #eee; margin: 15px 0;">
+
+            <div class="label" style="font-size: 1rem; color: #e67e22; font-weight: bold;">Offset del Sensor</div>
+            <div class="inputs-group">
+                <label>Modo:
+                    <select id="offset_modo_select" onchange="actualizarModoOffset()">
+                        <option value="dinamico">Dinámico (auto)</option>
+                        <option value="fijo">Fijo (manual)</option>
+                    </select>
+                </label>
+                <button class="btn btn-orange" onclick="aplicarOffset()">Aplicar</button>
+            </div>
+ 
+        </div>
+
+        <div class="card s1">
+            <div class="label">Rango de voltaje actual (Vp+offset)</div>
+            <div class="value"><span id="s1_val">0.000</span> V</div>
+            
+            <div class="label" style="margin-top: 10px; color: #16a085;">Voltaje RMS del sensor </div>
+            <div class="value" style="color: #16a085; font-size: 1.5rem;"><span id="s1_rms_val">0.000</span> V</div>
+            
+            <div class="label" style="color: #d35400; font-size: 1.1rem; font-weight: bold; margin-top: 15px;">Voltaje Línea Calculado</div>
+            <div class="value" style="color: #e67e22; font-size: 2.5rem;"><span id="v_calculado">0.000</span> V</div>
+
+            <div class="label" style="color: #2980b9; margin-top: 10px; font-weight: bold;">Offset (<span id="offset_modo_label">dinámico</span>): <span id="s1_promedio">0.000</span> V</div>
+            <div class="label" style="color: #c0392b; margin-top: 5px;">Umbral activo: <span id="cur_th1">-</span> V</div>
+        </div>
+
+        <div class="card registro">
+            <div class="label" style="font-size: 1rem; color: #2980b9; font-weight: bold;">Registro de Datos</div>
+            <p style="font-size: 0.9rem; color: #7f8c8d; margin-bottom: 5px;">Muestras guardadas: <span id="contador_muestras" style="font-weight:bold; color:#2c3e50; font-size: 1.2rem;">0</span></p>
+            
+            <hr style="border: 0; border-top: 1px solid #eee; margin: 15px 0;">
+            
+            <div class="label" style="color: #8e44ad;">Voltajes de Línea Trifásica (V)</div>
+
+            <div class="inputs-group">
+                <label>A: <input type="number" class="fase-input" id="v_a_input" placeholder="Ej: 110.0" value="0.0"></label>
+                <label>B: <input type="number" class="fase-input" id="v_b_input" placeholder="Ej: 110.0" value="0.0"></label>
+                <label>C: <input type="number" class="fase-input" id="v_c_input" placeholder="Ej: 110.0" value="0.0"></label>
+            </div>
+            <button class="btn btn-purple" onclick="cargarVoltajesFase()">Cargar</button>
+            <p style="font-size: 0.9rem; color: #27ae60; font-weight: bold; margin-top: 10px;">
+                A: <span id="lbl_v_a">0</span> V &nbsp;|&nbsp;
+                B: <span id="lbl_v_b">0</span> V &nbsp;|&nbsp;
+                C: <span id="lbl_v_c">0</span> V
+            </p>
+
+            <hr style="border: 0; border-top: 1px solid #eee; margin: 20px 0;">
+
+            <button id="btn_record" class="btn btn-start" onclick="toggleRecording()">INICIAR GRABACIÓN</button><br>
+            
+            <hr style="border: 0; border-top: 1px solid #eee; margin: 20px 0;">
+            
+            <div class="label">Nombre del archivo</div>
+            <input type="text" id="filename_input" class="filename-input" style="width: 80%;" placeholder="Ej: mediciones_fase_A" value="mediciones">
+            <br>
+            <button class="btn btn-blue" onclick="downloadCSV()">Descargar archivo .CSV </button>
+            
+            <hr style="border: 0; border-top: 1px solid #eee; margin: 20px 0;">
+            
+            <button class="btn btn-gray" onclick="resetSamples()">Reiniciar Muestras</button>
+        </div>
+
+    </div>
+
+    <script>
+        let isRecording = false;
+        let recordedData = [];
+        let sampleIndex = 0;
+        
+        let current_v_linea = 0;
+        let current_k_2 = 0;
+        let current_alpha = 0.1; 
+        let current_offset_modo = "dinamico";
+
+        let voltaje_A = 0;
+        let voltaje_B = 0;
+        let voltaje_C = 0;
+
+        let fetchEnCurso = false;
+        let offsetSelectTocadoPorUsuario = false;
+
+        // FIX: en PC, la rueda del mouse sobre un input numérico enfocado
+        // cambia su valor (suma/resta el "step"). En celular esto no ocurre
+        // porque no hay rueda de scroll sobre el elemento, por eso el bug
+        // solo se veía en PC. Se bloquea ese comportamiento aquí.
+        document.querySelectorAll('input[type=number]').forEach(function(input) {
+            input.addEventListener('wheel', function(e) { e.preventDefault(); }, { passive: false });
+        });
+
+        function saveConfig() {
+            let h = parseInt(document.getElementById('h').value) || 0;
+            let m = parseInt(document.getElementById('m').value) || 0;
+            let s = parseInt(document.getElementById('s').value) || 0;
+            let th = parseFloat(document.getElementById('th').value) || 0;
+
+            let totalSeconds = (h * 3600) + (m * 60) + s;
+            fetch(`/setConfig?seconds=${totalSeconds}&th=${th}`); 
+        }
+
+        function aplicarAlpha() {
+            let alpha = parseFloat(document.getElementById('alpha_input').value) || 0.1;
+            fetch(`/setConfig?alpha=${alpha}`);
+        }
+
+        function calibrate() {
+            let v_linea = parseFloat(document.getElementById('v_linea_input').value) || 0;
+            fetch(`/setCal?v_linea=${v_linea}`);
+        }
+
+        function actualizarModoOffset() {
+            offsetSelectTocadoPorUsuario = true;
+        }
+
+        function aplicarOffset() {
+            let modo = document.getElementById('offset_modo_select').value;
+            fetch(`/setOffsetMode?modo=${modo}`);
+        }
+
+        function cargarVoltajesFase() {
+            voltaje_A = parseFloat(document.getElementById('v_a_input').value) || 0;
+            voltaje_B = parseFloat(document.getElementById('v_b_input').value) || 0;
+            voltaje_C = parseFloat(document.getElementById('v_c_input').value) || 0;
+            document.getElementById('lbl_v_a').innerText = voltaje_A.toFixed(3);
+            document.getElementById('lbl_v_b').innerText = voltaje_B.toFixed(3);
+            document.getElementById('lbl_v_c').innerText = voltaje_C.toFixed(3);
+        }
+
+        function resetSamples() {
+            if(!confirm("¿Estás seguro de que quieres BORRAR las muestras que no has descargado?")) return;
+            recordedData = [];
+            sampleIndex = 0;
+            document.getElementById('contador_muestras').innerText = "0";
+            if(isRecording) toggleRecording();
+        }
+
+        function toggleRecording() {
+            let btn = document.getElementById('btn_record');
+            isRecording = !isRecording;
+            if (isRecording) {
+                btn.innerText = "DETENER GRABACIÓN";
+                btn.className = "btn btn-stop";
+            } else {
+                btn.innerText = "INICIAR GRABACIÓN";
+                btn.className = "btn btn-start";
+            }
+        }
+
+        function downloadCSV() {
+            if (recordedData.length === 0) {
+                alert("No hay datos grabados aún. Presiona INICIAR GRABACIÓN primero.");
+                return;
+            }
+            let csvContent = "data:text/csv;charset=utf-8,";
+            csvContent += "Voltaje de Calibracion (V):," + current_v_linea + "\n";
+            csvContent += "Constante Calculada k_2:," + current_k_2 + "\n";
+            csvContent += "Filtro EMA (Alpha):," + current_alpha + "\n";
+            csvContent += "Modo de Offset:," + current_offset_modo + "\n\n";
+            
+            csvContent += "Tiempo (s),Voltaje A (V),Voltaje B (V),Voltaje C (V),Voltaje RMS EMA (V),Offset (V),Vp+offset (V),Voltaje Linea Calculado (V)\n";
+            recordedData.forEach(function(rowArray) {
+                csvContent += rowArray.join(",") + "\r\n";
+            });
+            let fileNameInput = document.getElementById('filename_input').value.trim();
+            let finalFileName = fileNameInput !== "" ? fileNameInput + ".csv" : "mediciones.csv";
+            var encodedUri = encodeURI(csvContent);
+            var link = document.createElement("a");
+            link.setAttribute("href", encodedUri);
+            link.setAttribute("download", finalFileName);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        async function solicitarDatos() {
+            if (fetchEnCurso) return;
+            fetchEnCurso = true;
+
+            try {
+                const controller = new AbortController();
+                const timeoutId = setTimeout(() => controller.abort(), 3000);
+
+                const response = await fetch('/data', { signal: controller.signal });
+                clearTimeout(timeoutId);
+
+                const data = await response.json();
+
+                current_v_linea = (data.v_linea != null) ? data.v_linea.toFixed(3) : "0.000";
+                current_k_2    = (data.k_2    != null) ? data.k_2.toFixed(3)    : "0.000";
+                current_alpha  = (data.alpha  != null) ? data.alpha.toFixed(3)  : "0.100"; 
+                current_offset_modo = (data.offset_modo != null) ? data.offset_modo : "dinamico";
+
+                let raw_pico   = (data.s1.actual   != null) ? data.s1.actual   : 0;
+                let raw_offset = (data.s1.promedio != null) ? data.s1.promedio : 0;
+                let raw_calc   = (data.v_calc      != null) ? data.v_calc      : 0;
+                let raw_rms    = (data.s1.rms      != null) ? data.s1.rms      : 0;
+
+                let v_offset     = raw_offset.toFixed(3);
+                let v_rms        = raw_rms.toFixed(3);
+                let v_linea_calc = raw_calc.toFixed(3);
+                let vp_plus_offset = (raw_pico + raw_offset).toFixed(3);
+
+                document.getElementById('s1_val').innerText      = vp_plus_offset;
+                document.getElementById('s1_rms_val').innerText  = v_rms;
+                document.getElementById('v_calculado').innerText = v_linea_calc;
+                document.getElementById('s1_promedio').innerText = v_offset;
+                document.getElementById('offset_modo_label').innerText = (current_offset_modo === 'fijo') ? 'fijo' : 'dinámico';
+                document.getElementById('cur_th1').innerText     = data.th.toFixed(3);
+
+                // Sincroniza el selector con el estado real del ESP32,
+                // solo si el usuario no lo está tocando en este momento
+                if (!offsetSelectTocadoPorUsuario) {
+                    document.getElementById('offset_modo_select').value = current_offset_modo;
+                }
+
+                let t   = data.timer;
+                let hrs = String(Math.floor(t / 3600)).padStart(2, '0');
+                let min = String(Math.floor((t % 3600) / 60)).padStart(2, '0');
+                let sec = String(t % 60).padStart(2, '0');
+                document.getElementById('timer_display').innerText = `${hrs}:${min}:${sec}`;
+
+                if (isRecording) {
+                    sampleIndex++;
+                    let tiempo_s = (sampleIndex * 0.1).toFixed(1); // 0.1, 0.2, 0.3...
+                    recordedData.push([
+                        tiempo_s,
+                        voltaje_A.toFixed(3),
+                        voltaje_B.toFixed(3),
+                        voltaje_C.toFixed(3),
+                        v_rms,
+                        v_offset,
+                        vp_plus_offset,
+                        v_linea_calc
+                    ]);
+                    document.getElementById('contador_muestras').innerText = sampleIndex;
+                }
+
+                document.getElementById('line_down_msg').style.display = data.s1.ok ? "none" : "block";
+                document.getElementById('status_msg').style.display    = data.isAlive ? "block" : "none";
+
+            } catch (e) {
+                console.warn("Error o timeout en fetch:", e.message);
+                await new Promise(r => setTimeout(r, 1000));
+            } finally {
+                fetchEnCurso = false;
+                setTimeout(solicitarDatos, 100);
+            }
+        }
+
+        solicitarDatos();
+    </script>
+</body>
+</html>
