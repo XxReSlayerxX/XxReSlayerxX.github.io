@@ -25,6 +25,12 @@
   #alarma.bajo{border-color:#f57c00;color:#ffb74d;background:#3a2200}
   #alarma.alto{border-color:#d32f2f;color:#ff8a80;background:#3a0a0a}
   #eventos{font-size:.75em;color:#888}
+  #registro{font-size:.85em}
+  #registro summary{cursor:pointer;color:#4fc3f7}
+  #registro select{background:#222;color:#eee;border:1px solid #555;padding:3px;margin:4px}
+  #tabla{max-height:30vh;overflow:auto}
+  #registro table{margin:0 auto;border-collapse:collapse}
+  #registro td,#registro th{padding:2px 8px;border-bottom:1px solid #333}
   @media (max-height:500px){
     body{padding:4px;gap:3px}
     h1{display:none}
@@ -47,6 +53,17 @@
     <div class="panel" id="pSenal"><canvas id="cSenal"></canvas></div>
     <div class="panel" id="pFft"><canvas id="cFft"></canvas></div>
   </div>
+  <details id="registro">
+    <summary>Ver registro de eventos</summary>
+    <select id="periodo">
+      <option value="1">Hoy</option>
+      <option value="7">Últimos 7 días</option>
+      <option value="30">Últimos 30 días</option>
+    </select>
+    <span id="total"></span>
+    <div id="tabla"></div>
+  </details>
+
   <div class="ctl">
     <button id="bSonido">🔕 Sonido: OFF</button>
     <span id="estado">--</span>
@@ -58,7 +75,7 @@ const URL_BASE = 'https://ksdugghbjsapiikwmqle.supabase.co/rest/v1/';
 const KEY = 'sb_publishable_YUg-2KqqqPXdFbCZy8BYoQ_RzVe6yUj';
 const PERIODO_MS = 1000;   // cada cuanto consulta la pagina
 
-const FS = 600;
+const FS = 1200;
 const VENTANA_S = 0.2;
 const N = VENTANA_S * FS;
 const VMAX = 200;
@@ -133,7 +150,7 @@ function dibujarSenal(){
   let start = Math.max(0, total - N);
   if(total >= N + 12){
     const iMax = total - 1 - N;
-    const iMin = Math.max(2, iMax - 30);
+    const iMin = Math.max(2, iMax - 60);
     for(let i = iMax; i >= iMin; i--){
       if(datos[i-2] < 0 && datos[i-1] < 0 && datos[i] >= 0){
         start = (i - 1) + (-datos[i-1]) / (datos[i] - datos[i-1]);
@@ -303,7 +320,7 @@ function dibujarFft(){
     ctx.fillStyle = '#888';
     ctx.fillText(v.toFixed(v < 10 ? 2 : 1) + ' V', M.izq-5, y+4);
   }
-  for(let f=0; f<=fmax; f+=F_RED){
+  for(let f=0; f<=fmax; f+=(w < 500 ? 2*F_RED : F_RED)){
     const x = M.izq + f / fmax * w;
     ctx.strokeStyle = '#222';
     ctx.beginPath(); ctx.moveTo(x,M.arr); ctx.lineTo(x,M.arr+h); ctx.stroke();
@@ -492,6 +509,37 @@ async function leer(){
   }
   setTimeout(leer, Math.max(0, PERIODO_MS - (performance.now() - t0)));
 }
+
+// ---------- Registro de fallas ----------
+const registro = document.getElementById('registro');
+const periodo = document.getElementById('periodo');
+
+async function cargarEventos(){
+  if(!registro.open) return;
+  const desde = new Date();
+  desde.setHours(0,0,0,0);                              // hoy a medianoche
+  desde.setDate(desde.getDate() - (periodo.value - 1));
+  try{
+    const ev = await pedir('eventos?select=*&order=inicio.desc&limit=1000&inicio=gte.' + desde.toISOString());
+    document.getElementById('total').textContent = ev.length + ' eventos';
+    const filas = ev.map(e => {
+      const d = new Date(e.inicio);
+      const dur = Math.round((new Date(e.fin) - d) / 1000) + 1;
+      return '<tr><td>' + d.toLocaleDateString('es-CO') + '</td><td>' + d.toLocaleTimeString('es-CO') +
+             '</td><td style="color:' + (e.tipo === 'baja' ? '#ffb74d' : '#ff8a80') + '">' +
+             (e.tipo === 'baja' ? 'Subtensión' : 'Sobretensión') +
+             '</td><td>' + e.extremo.toFixed(1) + ' V</td><td>' + dur + ' s</td></tr>';
+    }).join('');
+    document.getElementById('tabla').innerHTML = ev.length
+      ? '<table><tr><th>Día</th><th>Hora</th><th>Tipo</th><th>Voltaje</th><th>Duración</th></tr>' + filas + '</table>'
+      : 'Sin eventos en este periodo';
+  }catch(err){
+    document.getElementById('tabla').textContent = 'No se pudo cargar: ' + err.message;
+  }
+}
+registro.addEventListener('toggle', cargarEventos);
+periodo.addEventListener('change', cargarEventos);
+setInterval(cargarEventos, 10000);
 
 observar(cS, ctxS, pS, dibujarSenal);
 observar(cF, ctxF, pF, dibujarFft);
