@@ -66,6 +66,7 @@
 
   <div class="ctl">
     <button id="bSonido">🔕 Sonido: OFF</button>
+    <span id="temp" class="etq">Chip: -- °C</span>
     <span id="estado">--</span>
   </div>
 
@@ -487,6 +488,11 @@ async function leer(){
 
       const rec = filas.filter(f => new Date(u.creado) - new Date(f.creado) < VENTANA_MM_S * 1000);
       document.getElementById('rms').textContent  = u.rms.toFixed(1) + ' V';
+      if(u.temp_chip != null){
+        const t = document.getElementById('temp');
+        t.textContent = 'Chip: ' + u.temp_chip.toFixed(1) + ' °C';
+        t.style.color = u.temp_chip > 80 ? '#ff5252' : (u.temp_chip > 65 ? '#ffb74d' : '#aaa');
+      }
       document.getElementById('vmax').textContent = Math.max(...rec.map(f => f.rms_max)).toFixed(1) + ' V';
       document.getElementById('vmin').textContent = Math.min(...rec.map(f => f.rms_min)).toFixed(1) + ' V';
     }
