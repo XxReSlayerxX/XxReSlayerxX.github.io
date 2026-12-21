@@ -2,152 +2,499 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Medidor AC</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ESP32-C3 RMS + FFT</title>
 <style>
-  body{font-family:Arial,sans-serif;background:#111;color:#eee;text-align:center;margin:0;padding:10px}
-  .v{font-size:2em;color:#4fc3f7;margin:0 14px 0 6px}
-  canvas{display:block;width:100%;height:32vh;background:#000;border:1px solid #444;box-sizing:border-box;margin:8px 0}
-  button{background:#222;color:#eee;border:1px solid #555;padding:6px 12px;border-radius:4px}
-  #alarma{display:inline-block;padding:4px 12px;border:1px solid #555;border-radius:4px;margin:6px}
-  small{color:#999;display:block;margin:4px}
+  html,body{height:100%;margin:0}
+  body{font-family:Arial,sans-serif;background:#111;color:#eee;text-align:center;
+       display:flex;flex-direction:column;height:100dvh;padding:8px;box-sizing:border-box;gap:6px}
+  h1{font-size:1.2em;margin:0}
+  .fila{display:flex;justify-content:center;align-items:baseline;gap:30px;flex-wrap:wrap}
+  .caja{display:flex;align-items:baseline;gap:8px}
+  .valor{font-size:2em;color:#4fc3f7}
+  .etq{font-size:.9em;color:#aaa}
+  #cont{flex:1;min-height:0;display:flex;flex-direction:column;gap:6px}
+  .panel{flex:1;min-height:0;position:relative}
+  canvas{position:absolute;left:0;top:0;width:100%;height:100%;background:#000;border:1px solid #444;box-sizing:border-box}
+  .ctl{display:flex;align-items:center;gap:8px;justify-content:center;flex-wrap:wrap}
+  button{background:#222;color:#eee;border:1px solid #555;padding:5px 12px;border-radius:4px}
+  button.act{border-color:#4fc3f7;color:#4fc3f7}
+  #estado{font-size:.75em;color:#777}
+  #estado.mal{color:#f66}
+  #alarma{font-size:1em;padding:3px 12px;border-radius:4px;border:1px solid #2e7d32;color:#81c784;align-self:center}
+  #alarma.bajo{border-color:#f57c00;color:#ffb74d;background:#3a2200}
+  #alarma.alto{border-color:#d32f2f;color:#ff8a80;background:#3a0a0a}
+  #eventos{font-size:.75em;color:#888}
+  @media (max-height:500px){
+    body{padding:4px;gap:3px}
+    h1{display:none}
+    .valor{font-size:1.4em}
+    .fila{gap:20px}
+    #cont{gap:3px}
+  }
 </style>
 </head>
 <body>
-<h3>Medidor AC</h3>
-<div>RMS<span class="v" id="rms">--</span> Máx<span class="v" id="max">--</span> Mín<span class="v" id="min">--</span></div>
-<div id="alarma">Esperando datos...</div>
-<small id="eventos"></small>
-<canvas id="senal"></canvas>
-<canvas id="fft"></canvas>
-<small id="armonicos"></small>
-<button id="sonido">Sonido: OFF</button>
-<small id="estado"></small>
+  <h1>Medidor AC - ESP32-C3</h1>
+  <div class="fila">
+    <div class="caja"><span class="etq">RMS</span><span class="valor" id="rms">--</span></div>
+    <div class="caja"><span class="etq">Máx (10 s)</span><span class="valor" id="vmax" style="color:#81c784">--</span></div>
+    <div class="caja"><span class="etq">Mín (10 s)</span><span class="valor" id="vmin" style="color:#ffb74d">--</span></div>
+  </div>
+  <div id="alarma">Esperando datos...</div>
+  <div id="eventos">Bajas: 0 · Altas: 0</div>
+  <div id="cont">
+    <div class="panel" id="pSenal"><canvas id="cSenal"></canvas></div>
+    <div class="panel" id="pFft"><canvas id="cFft"></canvas></div>
+  </div>
+  <div class="ctl">
+    <button id="bSonido">🔕 Sonido: OFF</button>
+    <span id="estado">--</span>
+  </div>
 
 <script>
+// ---------- Supabase ----------
 const URL_BASE = 'https://ksdugghbjsapiikwmqle.supabase.co/rest/v1/';
 const KEY = 'sb_publishable_YUg-2KqqqPXdFbCZy8BYoQ_RzVe6yUj';
-const FACTOR = 752, V_BAJO = 100, V_ALTO = 120;
+const PERIODO_MS = 1000;   // cada cuanto consulta la pagina
 
-const $ = id => document.getElementById(id);
-let ultimoId = 0, bajas = 0, altas = 0, estadoV = 0, audio = null;
+const FS = 600;
+const VENTANA_S = 0.2;
+const N = VENTANA_S * FS;
+const VMAX = 200;
+const FACTOR = 752;        // pin -> voltaje real de red
+const NFFT = 1024;
+const F_RED = 60;
+const V_BAJO = 100;
+const V_ALTO = 120;
+const HIST_V = 2;
+const VENTANA_MM_S = 10;
+
+const cS = document.getElementById('cSenal');
+const cF = document.getElementById('cFft');
+const pS = document.getElementById('pSenal');
+const pF = document.getElementById('pFft');
+const ctxS = cS.getContext('2d');
+const ctxF = cF.getContext('2d');
+const estado = document.getElementById('estado');
+const M = {izq:46, der:10, arr:8, aba:18};
+
+let datos = [];
+let esp = null, picos = [], thd = null;
+let fallos = 0;
+
+// ---------- Canvas ----------
+function ajustar(cv, ctx, panel, dibujar){
+  const r = panel.getBoundingClientRect();
+  if(r.width < 2 || r.height < 2) return;
+  const dpr = window.devicePixelRatio || 1;
+  cv.width  = Math.round(r.width  * dpr);
+  cv.height = Math.round(r.height * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  dibujar();
+}
+function observar(cv, ctx, panel, dibujar){
+  const f = () => ajustar(cv, ctx, panel, dibujar);
+  if(window.ResizeObserver) new ResizeObserver(f).observe(panel);
+  window.addEventListener('resize', f);
+  window.addEventListener('orientationchange', () => setTimeout(f, 200));
+  f();
+}
+
+// ---------- Grafica de la senal ----------
+function dibujarSenal(){
+  const W = cS.clientWidth, H = cS.clientHeight;
+  const w = W - M.izq - M.der;
+  const h = H - M.arr - M.aba;
+  if(w < 10 || h < 10) return;
+  const ctx = ctxS;
+  ctx.clearRect(0,0,W,H);
+
+  ctx.font = '11px Arial';
+  ctx.textAlign = 'right';
+  ctx.lineWidth = 1;
+  for(let k=0; k<=8; k++){
+    const v = -VMAX + k * (VMAX/4);
+    const y = M.arr + h - ((v + VMAX) / (2*VMAX)) * h;
+    ctx.strokeStyle = (k==4) ? '#555' : '#222';
+    ctx.beginPath(); ctx.moveTo(M.izq,y); ctx.lineTo(M.izq+w,y); ctx.stroke();
+    ctx.fillStyle = '#888';
+    ctx.fillText(v.toFixed(0)+' V', M.izq-5, y+4);
+  }
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#888';
+  ctx.fillText('-' + VENTANA_S + ' s', M.izq + 15, H-4);
+  ctx.fillText('ahora', M.izq + w - 15, H-4);
+
+  const total = datos.length;
+  if(total < 2) return;
+
+  // disparo en un cruce por cero ascendente, para que la onda quede quieta
+  let start = Math.max(0, total - N);
+  if(total >= N + 12){
+    const iMax = total - 1 - N;
+    const iMin = Math.max(2, iMax - 30);
+    for(let i = iMax; i >= iMin; i--){
+      if(datos[i-2] < 0 && datos[i-1] < 0 && datos[i] >= 0){
+        start = (i - 1) + (-datos[i-1]) / (datos[i] - datos[i-1]);
+        break;
+      }
+    }
+  }
+
+  const yDe = v => M.arr + h/2 - (v / 1000 * FACTOR / VMAX) * (h/2);
+  const xDe = i => M.izq + (i - start) / N * w;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(M.izq, M.arr, w, h);
+  ctx.clip();
+  ctx.strokeStyle = '#4fc3f7';
+  ctx.lineWidth = 1.5;
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+
+  const iIni = Math.max(0, Math.floor(start) - 1);
+  const iFin = Math.min(total - 1, Math.ceil(start + N) + 1);
+  const SUB = 8;
+  for(let i = iIni; i < iFin; i++){
+    const p0 = datos[Math.max(0, i - 1)];
+    const p1 = datos[i];
+    const p2 = datos[i + 1];
+    const p3 = datos[Math.min(total - 1, i + 2)];
+    for(let s = 0; s < SUB; s++){
+      const t = s / SUB, t2 = t * t, t3 = t2 * t;
+      const v = 0.5 * ((2*p1) + (-p0 + p2)*t + (2*p0 - 5*p1 + 4*p2 - p3)*t2 + (-p0 + 3*p1 - 3*p2 + p3)*t3);
+      const x = xDe(i + t), y = yDe(v);
+      if(i === iIni && s === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+  }
+  ctx.lineTo(xDe(iFin), yDe(datos[iFin]));
+  ctx.stroke();
+  ctx.restore();
+}
+
+// ---------- FFT ----------
+const A0 = 0.21557895;
+const ventana = new Float64Array(NFFT);
+for(let n=0; n<NFFT; n++){
+  const x = 2*Math.PI*n/NFFT;
+  ventana[n] = A0 - 0.41663158*Math.cos(x) + 0.277263158*Math.cos(2*x)
+                  - 0.083578947*Math.cos(3*x) + 0.006947368*Math.cos(4*x);
+}
+const re = new Float64Array(NFFT), im = new Float64Array(NFFT);
+const rev = new Uint16Array(NFFT);
+const cosT = new Float64Array(NFFT/2), sinT = new Float64Array(NFFT/2);
+(function(){
+  const bits = Math.log2(NFFT);
+  for(let i=0; i<NFFT; i++){
+    let r = 0;
+    for(let b=0; b<bits; b++) if(i & (1<<b)) r |= 1 << (bits-1-b);
+    rev[i] = r;
+  }
+  for(let k=0; k<NFFT/2; k++){
+    cosT[k] = Math.cos(2*Math.PI*k/NFFT);
+    sinT[k] = -Math.sin(2*Math.PI*k/NFFT);
+  }
+})();
+
+function fft(){
+  for(let i=0; i<NFFT; i++){
+    const j = rev[i];
+    if(j > i){
+      let t = re[i]; re[i] = re[j]; re[j] = t;
+      t = im[i]; im[i] = im[j]; im[j] = t;
+    }
+  }
+  for(let size=2; size<=NFFT; size<<=1){
+    const half = size >> 1, paso = NFFT / size;
+    for(let i=0; i<NFFT; i+=size){
+      for(let j=0, k=0; j<half; j++, k+=paso){
+        const a = i + j, b = a + half;
+        const tr = re[b]*cosT[k] - im[b]*sinT[k];
+        const ti = re[b]*sinT[k] + im[b]*cosT[k];
+        re[b] = re[a] - tr; im[b] = im[a] - ti;
+        re[a] += tr;        im[a] += ti;
+      }
+    }
+  }
+}
+
+function calcularFft(){
+  if(datos.length < NFFT){ esp = null; picos = []; thd = null; dibujarFft(); return; }
+  const ini = datos.length - NFFT;
+  let media = 0;
+  for(let i=0; i<NFFT; i++) media += datos[ini + i];
+  media /= NFFT;
+  for(let i=0; i<NFFT; i++){
+    re[i] = (datos[ini + i] - media) * ventana[i];
+    im[i] = 0;
+  }
+  fft();
+  const maxK = NFFT/2;
+  esp = new Float64Array(maxK + 1);
+  for(let k=1; k<=maxK; k++){
+    const pico = 2 * Math.hypot(re[k], im[k]) / (NFFT * A0);
+    esp[k] = pico / Math.SQRT2 / 1000 * FACTOR;
+  }
+  analizar();
+  dibujarFft();
+}
+
+function analizar(){
+  const maxK = NFFT/2;
+  const piso = 0.003 * FACTOR;
+  let mx = 0;
+  for(let k=3; k<maxK; k++) if(esp[k] > mx) mx = esp[k];
+  const cand = [];
+  for(let k=3; k<maxK; k++){
+    if(esp[k] > esp[k-1] && esp[k] >= esp[k+1] && esp[k] > piso && esp[k] > 0.02*mx) cand.push(k);
+  }
+  cand.sort((a,b) => esp[b] - esp[a]);
+  const acept = [];
+  for(const k of cand){
+    const f = k * FS / NFFT;
+    if(acept.every(p => Math.abs(p.f - f) > 10)) acept.push({f:f, a:esp[k]});
+    if(acept.length >= 8) break;
+  }
+  picos = []; thd = null;
+  if(!acept.length) return;
+  const cerca = acept.filter(p => p.f >= 45 && p.f <= 75).sort((a,b) => b.a - a.a);
+  const f1 = cerca.length ? cerca[0] : acept[0];
+  for(const p of acept){
+    p.n = Math.max(1, Math.round(p.f / f1.f));
+    p.pct = p.a / f1.a * 100;
+  }
+  picos = acept.slice(0, 5);
+  let s = 0;
+  for(const p of acept){
+    if(p.n >= 2 && p.n <= 4 && Math.abs(p.f - p.n * f1.f) < 8) s += p.a * p.a;
+  }
+  thd = Math.sqrt(s) / f1.a * 100;
+}
+
+function dibujarFft(){
+  const W = cF.clientWidth, H = cF.clientHeight;
+  const w = W - M.izq - M.der;
+  const h = H - M.arr - M.aba;
+  if(w < 10 || h < 10) return;
+  const ctx = ctxF;
+  ctx.clearRect(0,0,W,H);
+  ctx.font = '11px Arial';
+  if(!esp){
+    ctx.fillStyle = '#888';
+    ctx.textAlign = 'center';
+    ctx.fillText('Acumulando datos para la FFT...', W/2, H/2);
+    return;
+  }
+  const maxK = NFFT/2;
+  let mx = 0;
+  for(let k=3; k<=maxK; k++) if(esp[k] > mx) mx = esp[k];
+  const ymax = Math.max(mx * 1.25, 0.01 * FACTOR);
+  const fmax = FS / 2;
+
+  ctx.textAlign = 'right';
+  ctx.lineWidth = 1;
+  for(let k=0; k<=4; k++){
+    const v = ymax * k / 4;
+    const y = M.arr + h - (v / ymax) * h;
+    ctx.strokeStyle = '#222';
+    ctx.beginPath(); ctx.moveTo(M.izq,y); ctx.lineTo(M.izq+w,y); ctx.stroke();
+    ctx.fillStyle = '#888';
+    ctx.fillText(v.toFixed(v < 10 ? 2 : 1) + ' V', M.izq-5, y+4);
+  }
+  for(let f=0; f<=fmax; f+=F_RED){
+    const x = M.izq + f / fmax * w;
+    ctx.strokeStyle = '#222';
+    ctx.beginPath(); ctx.moveTo(x,M.arr); ctx.lineTo(x,M.arr+h); ctx.stroke();
+    ctx.fillStyle = '#888';
+    ctx.textAlign = (f == 0) ? 'left' : (f >= fmax ? 'right' : 'center');
+    ctx.fillText(f + ' Hz', x, H-4);
+  }
+
+  const yDe = v => M.arr + h - (v / ymax) * h;
+  const xDe = k => M.izq + (k * FS / NFFT) / fmax * w;
+  ctx.beginPath();
+  ctx.moveTo(M.izq, M.arr + h);
+  for(let k=1; k<=maxK; k++) ctx.lineTo(xDe(k), yDe(esp[k]));
+  ctx.lineTo(M.izq + w, M.arr + h);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(79,195,247,0.25)';
+  ctx.fill();
+  ctx.strokeStyle = '#4fc3f7';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  for(let k=1; k<=maxK; k++){
+    if(k == 1) ctx.moveTo(xDe(k), yDe(esp[k])); else ctx.lineTo(xDe(k), yDe(esp[k]));
+  }
+  ctx.stroke();
+
+  ctx.fillStyle = '#ffb300';
+  for(const p of picos){
+    const x = M.izq + p.f / fmax * w;
+    ctx.beginPath(); ctx.arc(x, yDe(p.a), 3, 0, 2*Math.PI); ctx.fill();
+  }
+
+  const lineas = [];
+  for(const p of picos){
+    lineas.push(p.n + 'º  ' + p.f.toFixed(0) + ' Hz  ' + p.a.toFixed(2) + ' V  ' + p.pct.toFixed(0) + ' %');
+  }
+  if(thd !== null) lineas.push('THD (2º-4º): ' + thd.toFixed(1) + ' %');
+  const maxLin = Math.max(0, Math.floor((h - 6) / 14));
+  const mostrar = lineas.slice(0, maxLin);
+  if(mostrar.length){
+    ctx.font = '12px Arial';
+    const ancho = 200;
+    const x0 = M.izq + w - ancho - 4, y0 = M.arr + 4;
+    ctx.fillStyle = 'rgba(0,0,0,0.7)';
+    ctx.fillRect(x0, y0, ancho, mostrar.length * 14 + 4);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#ddd';
+    mostrar.forEach((t, i) => ctx.fillText(t, x0 + 6, y0 + 13 + i * 14));
+  }
+}
+
+// ---------- Sonido de alarma ----------
+const REPETIR_SONIDO_MS = 2000;
+let audio = null, sonidoOn = false;
+
+function tono(f, d, t){
+  const o = audio.createOscillator(), g = audio.createGain();
+  o.type = 'square';
+  o.frequency.value = f;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.25, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+  o.connect(g); g.connect(audio.destination);
+  o.start(t); o.stop(t + d + 0.02);
+}
+function sonar(tipo){
+  if(!sonidoOn || !audio) return;
+  const t = audio.currentTime;
+  if(tipo > 0){
+    for(let i = 0; i < 3; i++) tono(1200, 0.12, t + i * 0.18);
+  }else{
+    tono(500, 0.25, t);
+    tono(330, 0.35, t + 0.3);
+  }
+}
+const bSon = document.getElementById('bSonido');
+bSon.addEventListener('click', () => {
+  if(!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
+  if(audio.state === 'suspended') audio.resume();
+  sonidoOn = !sonidoOn;
+  bSon.textContent = sonidoOn ? '🔔 Sonido: ON' : '🔕 Sonido: OFF';
+  bSon.classList.toggle('act', sonidoOn);
+  if(sonidoOn) tono(880, 0.1, audio.currentTime);
+});
+
+// ---------- Eventos de tension ----------
+let est = 0;
+let nBajos = 0, nAltos = 0;
+let extremo = 0, tIniEv = 0;
+let ultimoEv = '';
+let tUltBeep = -Infinity;
+
+function revisarEventos(vmin, vmax){
+  if(!(vmax > 0)) return;
+  const ahora = performance.now();
+  const bajo = vmin < (est === -1 ? V_BAJO + HIST_V : V_BAJO);
+  const alto = vmax > (est === 1 ? V_ALTO - HIST_V : V_ALTO);
+  const nuevo = bajo ? -1 : (alto ? 1 : 0);
+
+  if(nuevo !== est){
+    if(est !== 0){
+      ultimoEv = (est < 0 ? 'Subtensión ' : 'Sobretensión ') + extremo.toFixed(1) + ' V, ' +
+                 ((ahora - tIniEv) / 1000).toFixed(1) + ' s';
+    }
+    if(nuevo !== 0){
+      if(nuevo < 0) nBajos++; else nAltos++;
+      tIniEv = ahora;
+      extremo = (nuevo < 0) ? vmin : vmax;
+      tUltBeep = -Infinity;
+    }
+    est = nuevo;
+  }else if(est < 0){
+    if(vmin < extremo) extremo = vmin;
+  }else if(est > 0){
+    if(vmax > extremo) extremo = vmax;
+  }
+
+  if(est !== 0 && ahora - tUltBeep > REPETIR_SONIDO_MS){
+    sonar(est);
+    tUltBeep = ahora;
+  }
+
+  const al = document.getElementById('alarma');
+  if(est < 0){
+    al.className = 'bajo';
+    al.textContent = '⚠ SUBTENSIÓN: ' + extremo.toFixed(1) + ' V';
+  }else if(est > 0){
+    al.className = 'alto';
+    al.textContent = '⚠ SOBRETENSIÓN: ' + extremo.toFixed(1) + ' V';
+  }else{
+    al.className = '';
+    al.textContent = 'Tensión normal (' + V_BAJO + '–' + V_ALTO + ' V)';
+  }
+  document.getElementById('eventos').textContent =
+    'Bajas: ' + nBajos + ' · Altas: ' + nAltos + (ultimoEv ? ' · Último: ' + ultimoEv : '');
+}
+
+// ---------- Datos desde Supabase ----------
+let ultimoId = 0, ultimaOnda = '', tNuevo = performance.now();
 
 async function pedir(ruta){
-  const r = await fetch(URL_BASE + ruta, {headers:{apikey:KEY}, cache:'no-store'});
-  if(!r.ok) throw new Error('HTTP ' + r.status);
-  return r.json();
-}
-
-$('sonido').onclick = () => {
-  if(audio){ audio.close(); audio = null; }
-  else audio = new AudioContext();
-  $('sonido').textContent = 'Sonido: ' + (audio ? 'ON' : 'OFF');
-};
-function pitar(freq){
-  if(!audio) return;
-  const o = audio.createOscillator();
-  o.type = 'square'; o.frequency.value = freq;
-  o.connect(audio.destination);
-  o.start(); o.stop(audio.currentTime + 0.4);
-}
-
-function preparar(cv){
-  const d = window.devicePixelRatio || 1;
-  cv.width = cv.clientWidth * d; cv.height = cv.clientHeight * d;
-  const c = cv.getContext('2d');
-  c.scale(d, d);
-  c.font = '11px Arial'; c.fillStyle = '#999';
-  return [c, cv.clientWidth, cv.clientHeight];
-}
-function linea(c, puntos, color){
-  c.strokeStyle = color; c.beginPath();
-  puntos.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1]));
-  c.stroke();
-}
-
-function dibujarSenal(v, fs){
-  const [c, W, H] = preparar($('senal'));
-  const n = Math.round(fs * 0.2);
-  let ini = v.length - n;
-  for(let i = ini; i > ini - 30 && i > 0; i--)
-    if(v[i-1] < 0 && v[i] >= 0){ ini = i; break; }
-  linea(c, [[0, H/2], [W, H/2]], '#444');
-  linea(c, v.slice(ini, ini + n).map((y, i) => [i / (n-1) * W, H/2 - y / 200 * H/2]), '#4fc3f7');
-  c.fillText('±200 V · 0.2 s', 6, 14);
-}
-
-function dibujarFft(v, fs){
-  const N = v.length, media = v.reduce((a, b) => a + b, 0) / N;
-  const A = [0.21557895, 0.41663158, 0.277263158, 0.083578947, 0.006947368];   // ventana flat-top
-  const x = v.map((y, n) => {
-    const t = 2 * Math.PI * n / N;
-    return (y - media) * (A[0] - A[1]*Math.cos(t) + A[2]*Math.cos(2*t) - A[3]*Math.cos(3*t) + A[4]*Math.cos(4*t));
-  });
-  const esp = [];
-  for(let k = 0; k <= N/2; k++){
-    let re = 0, im = 0;
-    for(let n = 0; n < N; n++){
-      const t = 2 * Math.PI * k * n / N;
-      re += x[n] * Math.cos(t); im -= x[n] * Math.sin(t);
-    }
-    esp.push(k < 3 ? 0 : Math.SQRT2 * Math.hypot(re, im) / (N * A[0]));
-  }
-  const max = Math.max(...esp, 1) * 1.2;
-  const [c, W, H] = preparar($('fft'));
-  const px = f => f / (fs/2) * W;
-  for(let f = 60; f < fs/2; f += 60){
-    linea(c, [[px(f), 0], [px(f), H]], '#222');
-    c.fillText(f + ' Hz', px(f) - 16, H - 4);
-  }
-  linea(c, esp.map((a, k) => [px(k * fs / N), H - 16 - a / max * (H - 20)]), '#4fc3f7');
-
-  // pico cercano a cada armonico (±5 Hz)
-  const amp = h => Math.max(...esp.filter((_, k) => Math.abs(k * fs / N - 60*h) <= 5));
-  const a = [1, 2, 3, 4].map(amp);
-  const thd = a[0] > 5 ? (Math.hypot(a[1], a[2], a[3]) / a[0] * 100).toFixed(1) + ' %' : '--';
-  $('armonicos').textContent = a.map((y, i) => (i+1) + 'º: ' + y.toFixed(1) + ' V').join(' · ') + ' · THD: ' + thd;
-}
-
-function revisar(f){
-  const nuevo = f.rms_min < V_BAJO ? -1 : (f.rms_max > V_ALTO ? 1 : 0);
-  if(nuevo !== estadoV && nuevo === -1) bajas++;
-  if(nuevo !== estadoV && nuevo === 1) altas++;
-  estadoV = nuevo;
+  const ctrl = new AbortController();
+  const to = setTimeout(() => ctrl.abort(), 5000);
+  try{
+    const r = await fetch(URL_BASE + ruta, {headers:{apikey:KEY}, cache:'no-store', signal:ctrl.signal});
+    if(!r.ok) throw new Error('HTTP ' + r.status);
+    return await r.json();
+  }finally{ clearTimeout(to); }
 }
 
 async function leer(){
+  const t0 = performance.now();
   try{
-    const filas = await pedir('mediciones?select=*&order=creado.desc&limit=3');
+    const [filas, onda] = await Promise.all([
+      pedir('mediciones?select=*&order=creado.desc&limit=10'),
+      pedir('onda?select=actualizado,muestras')
+    ]);
+
     if(filas.length){
       const u = filas[0];
-      filas.reverse().filter(f => f.id > ultimoId).forEach(revisar);
+      const nuevas = ultimoId ? filas.filter(f => f.id > ultimoId).reverse() : [u];
+      for(const f of nuevas) revisarEventos(f.rms_min, f.rms_max);
+      if(u.id !== ultimoId) tNuevo = performance.now();
       ultimoId = u.id;
-      $('rms').textContent = u.rms.toFixed(1) + ' V';
-      $('max').textContent = Math.max(...filas.map(f => f.rms_max)).toFixed(1);
-      $('min').textContent = Math.min(...filas.map(f => f.rms_min)).toFixed(1);
-      const viejo = Date.now() - new Date(u.creado) > 30000;
-      $('alarma').textContent = viejo ? 'Sin datos nuevos del medidor'
-        : estadoV < 0 ? '⚠ SUBTENSIÓN: ' + u.rms_min.toFixed(1) + ' V'
-        : estadoV > 0 ? '⚠ SOBRETENSIÓN: ' + u.rms_max.toFixed(1) + ' V'
-        : 'Tensión normal';
-      $('alarma').style.color = viejo || estadoV ? '#ffb74d' : '#81c784';
-      if(!viejo && estadoV) pitar(estadoV > 0 ? 1200 : 400);
-      $('eventos').textContent = 'Bajas: ' + bajas + ' · Altas: ' + altas;
-      $('estado').textContent = 'Último dato: ' + new Date(u.creado).toLocaleTimeString();
+
+      const rec = filas.filter(f => new Date(u.creado) - new Date(f.creado) < VENTANA_MM_S * 1000);
+      document.getElementById('rms').textContent  = u.rms.toFixed(1) + ' V';
+      document.getElementById('vmax').textContent = Math.max(...rec.map(f => f.rms_max)).toFixed(1) + ' V';
+      document.getElementById('vmin').textContent = Math.min(...rec.map(f => f.rms_min)).toFixed(1) + ' V';
     }
-    if(!document.hidden){
-      const o = await pedir('onda?select=fs,muestras');
-      if(o.length){
-        const volts = o[0].muestras.map(m => m / 1000 * FACTOR);
-        dibujarSenal(volts, o[0].fs);
-        dibujarFft(volts, o[0].fs);
-      }
+
+    if(onda.length && onda[0].actualizado !== ultimaOnda){
+      ultimaOnda = onda[0].actualizado;
+      datos = onda[0].muestras;
+      dibujarSenal();
+      calcularFft();
     }
+
+    const sinDatos = performance.now() - tNuevo > 10000;
+    estado.textContent = sinDatos ? 'El medidor no está enviando datos'
+                       : 'red ' + Math.round(performance.now() - t0) + ' ms · fallos ' + fallos;
+    estado.className = sinDatos ? 'mal' : '';
   }catch(e){
-    $('estado').textContent = 'Error al leer: ' + e.message;
+    fallos++;
+    estado.textContent = 'sin respuesta (' + e.message + ') · fallos ' + fallos;
+    estado.className = 'mal';
   }
-  setTimeout(leer, 5000);
+  setTimeout(leer, Math.max(0, PERIODO_MS - (performance.now() - t0)));
 }
+
+observar(cS, ctxS, pS, dibujarSenal);
+observar(cF, ctxF, pF, dibujarFft);
 leer();
 </script>
 </body>
