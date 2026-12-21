@@ -1,58 +1,154 @@
 <!DOCTYPE html>
-<html lang="en" >
-
-<head><meta http-equiv="Content-Type" content="text/html; charset=windows-1252">
-    
-    <title>Mi plantilla</title>
-
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link rel="stylesheet" href="assets/style.css">
-    <link rel="stylesheet" href="https://stackpath.bootstrapcdn.com/bootstrap/4.1.3/css/bootstrap.min.css" integrity="sha384-MCw98/SFnGE8fJT3GXwEOngsV7Zt27NXFoaoApmYm81iuXoPkFOJwJ8ERdknLPMO" crossorigin="anonymous">
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Medidor AC</title>
+<style>
+  body{font-family:Arial,sans-serif;background:#111;color:#eee;text-align:center;margin:0;padding:10px}
+  .v{font-size:2em;color:#4fc3f7;margin:0 14px 0 6px}
+  canvas{display:block;width:100%;height:32vh;background:#000;border:1px solid #444;box-sizing:border-box;margin:8px 0}
+  button{background:#222;color:#eee;border:1px solid #555;padding:6px 12px;border-radius:4px}
+  #alarma{display:inline-block;padding:4px 12px;border:1px solid #555;border-radius:4px;margin:6px}
+  small{color:#999;display:block;margin:4px}
+</style>
 </head>
-
 <body>
-    <div class="container">
-    <div class="col-xs-12">
-            <div class="text-center" style="padding-top: 30px; padding-bottom: 30px;">
-                <img class="backdrop linktree">
-                <h2 style="color: #ffffff; padding-top: 20px;">Mi curso de Git y Github</h2>
-            </div>
-    </div>
-    </div>
+<h3>Medidor AC</h3>
+<div>RMS<span class="v" id="rms">--</span> Máx<span class="v" id="max">--</span> Mín<span class="v" id="min">--</span></div>
+<div id="alarma">Esperando datos...</div>
+<small id="eventos"></small>
+<canvas id="senal"></canvas>
+<canvas id="fft"></canvas>
+<small id="armonicos"></small>
+<button id="sonido">Sonido: OFF</button>
+<small id="estado"></small>
 
+<script>
+const URL_BASE = 'https://ksdugghbjsapiikwmqle.supabase.co/rest/v1/';
+const KEY = 'sb_publishable_YUg-2KqqqPXdFbCZy8BYoQ_RzVe6yUj';
+const FACTOR = 752, V_BAJO = 100, V_ALTO = 120;
 
-    <div class="container">
-    <div class="col-xs-12">
-            <div class="text-center">
-                <div style="padding-bottom: 30px;">
-                    <button onclick="location.href='https://platzi.com/cursos/docker-fundamentos/'" type="button" class="btn btn-outline-light shake" style="width: 80%; padding-top:10px; padding-bottom:10px; font-weight: 800;">Mi curso de Docker</button>
-                </div>
-                <div style="padding-bottom: 30px;">
-                    <button onclick="location.href='http://aminespinoza.com'" type="button" class="btn btn-outline-light" style="width: 80%; padding-top:10px; padding-bottom:10px; font-weight: 600;">Mi sitio web</button>
-                </div>
-                <div style="padding-bottom: 30px;">
-                    <button onclick="location.href='https://www.linkedin.com/in/aminespinoza/'" type="button" class="btn btn-outline-light" style="width: 80%; padding-top:10px; padding-bottom:10px; font-weight: 600;">Conecta en mi perfil de LinkedIn</button>
-                </div>
-                <div style="padding-bottom: 30px;">
-                    <button onclick="location.href='https://www.instagram.com/aminespinoza10/'" type="button" class="btn btn-outline-light" style="width: 80%; padding-top:10px; padding-bottom:10px; font-weight: 600;">Visitame en Instagram</button>
-                </div>
-                <div style="padding-bottom: 30px;">
-                    <button onclick="location.href='https://www.youtube.com/aminespinoza'" type="button" class="btn btn-outline-light" style="width: 80%; padding-top:10px; padding-bottom:10px; font-weight: 600;">Mira mi canal de Youtube</button>
-                </div>
-            </div>
-    </div>
-    </div>
+const $ = id => document.getElementById(id);
+let ultimoId = 0, bajas = 0, altas = 0, estadoV = 0, audio = null;
 
-        <div class="text-center">
-            <a href="https://codepen.io/nightcl4w/pen/dEjreJ" style="color: #34312f;" target="_blank">Creado por OrderMerch</a>
-        </div>
+async function pedir(ruta){
+  const r = await fetch(URL_BASE + ruta, {headers:{apikey:KEY}, cache:'no-store'});
+  if(!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
 
+$('sonido').onclick = () => {
+  if(audio){ audio.close(); audio = null; }
+  else audio = new AudioContext();
+  $('sonido').textContent = 'Sonido: ' + (audio ? 'ON' : 'OFF');
+};
+function pitar(freq){
+  if(!audio) return;
+  const o = audio.createOscillator();
+  o.type = 'square'; o.frequency.value = freq;
+  o.connect(audio.destination);
+  o.start(); o.stop(audio.currentTime + 0.4);
+}
 
-    <script src="https://code.jquery.com/jquery-3.3.1.slim.min.js" integrity="sha384-q8i/X+965DzO0rT7abK41JStQIAqVgRVzpbzo5smXKp4YfRvH+8abtTE1Pi6jizo" crossorigin="anonymous"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/popper.js/1.14.3/umd/popper.min.js" integrity="sha384-ZMP7rVo3mIykV+2+9J3UJ46jBk0WLaUAdn689aCwoqbBJiSnjAK/l8WvCWPIPm49" crossorigin="anonymous"></script>
-    <script src="https://stackpath.bootstrapcdn.com/bootstrap/4.1.3/js/bootstrap.min.js" integrity="sha384-ChfqqxuZUCnJSK3+MXmPNIyE6ZbWh2IMqE241rYiqJxyMiZ6OW/JmZQ5stwEULTy" crossorigin="anonymous"></script>
-    <!-- This pre-lander was created by Brandon Nilsson -->
-    <!-- You're welcome to edit, reproduce and change this template as long as original contributation stays present on the website at all times.  -->
+function preparar(cv){
+  const d = window.devicePixelRatio || 1;
+  cv.width = cv.clientWidth * d; cv.height = cv.clientHeight * d;
+  const c = cv.getContext('2d');
+  c.scale(d, d);
+  c.font = '11px Arial'; c.fillStyle = '#999';
+  return [c, cv.clientWidth, cv.clientHeight];
+}
+function linea(c, puntos, color){
+  c.strokeStyle = color; c.beginPath();
+  puntos.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1]));
+  c.stroke();
+}
+
+function dibujarSenal(v, fs){
+  const [c, W, H] = preparar($('senal'));
+  const n = Math.round(fs * 0.2);
+  let ini = v.length - n;
+  for(let i = ini; i > ini - 30 && i > 0; i--)
+    if(v[i-1] < 0 && v[i] >= 0){ ini = i; break; }
+  linea(c, [[0, H/2], [W, H/2]], '#444');
+  linea(c, v.slice(ini, ini + n).map((y, i) => [i / (n-1) * W, H/2 - y / 200 * H/2]), '#4fc3f7');
+  c.fillText('±200 V · 0.2 s', 6, 14);
+}
+
+function dibujarFft(v, fs){
+  const N = v.length, media = v.reduce((a, b) => a + b, 0) / N;
+  const A = [0.21557895, 0.41663158, 0.277263158, 0.083578947, 0.006947368];   // ventana flat-top
+  const x = v.map((y, n) => {
+    const t = 2 * Math.PI * n / N;
+    return (y - media) * (A[0] - A[1]*Math.cos(t) + A[2]*Math.cos(2*t) - A[3]*Math.cos(3*t) + A[4]*Math.cos(4*t));
+  });
+  const esp = [];
+  for(let k = 0; k <= N/2; k++){
+    let re = 0, im = 0;
+    for(let n = 0; n < N; n++){
+      const t = 2 * Math.PI * k * n / N;
+      re += x[n] * Math.cos(t); im -= x[n] * Math.sin(t);
+    }
+    esp.push(k < 3 ? 0 : Math.SQRT2 * Math.hypot(re, im) / (N * A[0]));
+  }
+  const max = Math.max(...esp, 1) * 1.2;
+  const [c, W, H] = preparar($('fft'));
+  const px = f => f / (fs/2) * W;
+  for(let f = 60; f < fs/2; f += 60){
+    linea(c, [[px(f), 0], [px(f), H]], '#222');
+    c.fillText(f + ' Hz', px(f) - 16, H - 4);
+  }
+  linea(c, esp.map((a, k) => [px(k * fs / N), H - 16 - a / max * (H - 20)]), '#4fc3f7');
+
+  // pico cercano a cada armonico (±5 Hz)
+  const amp = h => Math.max(...esp.filter((_, k) => Math.abs(k * fs / N - 60*h) <= 5));
+  const a = [1, 2, 3, 4].map(amp);
+  const thd = a[0] > 5 ? (Math.hypot(a[1], a[2], a[3]) / a[0] * 100).toFixed(1) + ' %' : '--';
+  $('armonicos').textContent = a.map((y, i) => (i+1) + 'º: ' + y.toFixed(1) + ' V').join(' · ') + ' · THD: ' + thd;
+}
+
+function revisar(f){
+  const nuevo = f.rms_min < V_BAJO ? -1 : (f.rms_max > V_ALTO ? 1 : 0);
+  if(nuevo !== estadoV && nuevo === -1) bajas++;
+  if(nuevo !== estadoV && nuevo === 1) altas++;
+  estadoV = nuevo;
+}
+
+async function leer(){
+  try{
+    const filas = await pedir('mediciones?select=*&order=creado.desc&limit=3');
+    if(filas.length){
+      const u = filas[0];
+      filas.reverse().filter(f => f.id > ultimoId).forEach(revisar);
+      ultimoId = u.id;
+      $('rms').textContent = u.rms.toFixed(1) + ' V';
+      $('max').textContent = Math.max(...filas.map(f => f.rms_max)).toFixed(1);
+      $('min').textContent = Math.min(...filas.map(f => f.rms_min)).toFixed(1);
+      const viejo = Date.now() - new Date(u.creado) > 30000;
+      $('alarma').textContent = viejo ? 'Sin datos nuevos del medidor'
+        : estadoV < 0 ? '⚠ SUBTENSIÓN: ' + u.rms_min.toFixed(1) + ' V'
+        : estadoV > 0 ? '⚠ SOBRETENSIÓN: ' + u.rms_max.toFixed(1) + ' V'
+        : 'Tensión normal';
+      $('alarma').style.color = viejo || estadoV ? '#ffb74d' : '#81c784';
+      if(!viejo && estadoV) pitar(estadoV > 0 ? 1200 : 400);
+      $('eventos').textContent = 'Bajas: ' + bajas + ' · Altas: ' + altas;
+      $('estado').textContent = 'Último dato: ' + new Date(u.creado).toLocaleTimeString();
+    }
+    if(!document.hidden){
+      const o = await pedir('onda?select=fs,muestras');
+      if(o.length){
+        const volts = o[0].muestras.map(m => m / 1000 * FACTOR);
+        dibujarSenal(volts, o[0].fs);
+        dibujarFft(volts, o[0].fs);
+      }
+    }
+  }catch(e){
+    $('estado').textContent = 'Error al leer: ' + e.message;
+  }
+  setTimeout(leer, 5000);
+}
+leer();
+</script>
 </body>
-
 </html>
