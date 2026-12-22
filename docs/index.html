@@ -44,8 +44,8 @@
   <h1>Medidor AC - ESP32-C3</h1>
   <div class="fila">
     <div class="caja"><span class="etq">RMS</span><span class="valor" id="rms">--</span></div>
-    <div class="caja"><span class="etq">Máx (10 s)</span><span class="valor" id="vmax" style="color:#81c784">--</span></div>
-    <div class="caja"><span class="etq">Mín (10 s)</span><span class="valor" id="vmin" style="color:#ffb74d">--</span></div>
+    <div class="caja"><span class="etq">Máx </span><span class="valor" id="vmax" style="color:#81c784">--</span></div>
+    <div class="caja"><span class="etq">Mín </span><span class="valor" id="vmin" style="color:#ffb74d">--</span></div>
   </div>
   <div id="alarma">Esperando datos...</div>
   <div id="eventos">Bajas: 0 · Altas: 0</div>
@@ -84,7 +84,7 @@ const FACTOR = 752;        // pin -> voltaje real de red
 const NFFT = 1024;
 const F_RED = 60;
 const V_BAJO = 100;
-const V_ALTO = 120;
+const V_ALTO = 130;
 const HIST_V = 2;
 const VENTANA_MM_S = 10;
 
@@ -406,18 +406,18 @@ bSon.addEventListener('click', () => {
   if(sonidoOn) tono(880, 0.1, audio.currentTime);
 });
 
-// ---------- Eventos de tension ----------
+// ---------- Eventos de tension (segun el RMS) ----------
 let est = 0;
 let nBajos = 0, nAltos = 0;
 let extremo = 0, tIniEv = 0;
 let ultimoEv = '';
 let tUltBeep = -Infinity;
 
-function revisarEventos(vmin, vmax){
-  if(!(vmax > 0)) return;
+function revisarEventos(rms){
+  if(rms == null || isNaN(rms)) return;
   const ahora = performance.now();
-  const bajo = vmin < (est === -1 ? V_BAJO + HIST_V : V_BAJO);
-  const alto = vmax > (est === 1 ? V_ALTO - HIST_V : V_ALTO);
+  const bajo = rms < (est === -1 ? V_BAJO + HIST_V : V_BAJO);
+  const alto = rms > (est === 1 ? V_ALTO - HIST_V : V_ALTO);
   const nuevo = bajo ? -1 : (alto ? 1 : 0);
 
   if(nuevo !== est){
@@ -428,14 +428,14 @@ function revisarEventos(vmin, vmax){
     if(nuevo !== 0){
       if(nuevo < 0) nBajos++; else nAltos++;
       tIniEv = ahora;
-      extremo = (nuevo < 0) ? vmin : vmax;
+      extremo = rms;
       tUltBeep = -Infinity;
     }
     est = nuevo;
   }else if(est < 0){
-    if(vmin < extremo) extremo = vmin;
+    if(rms < extremo) extremo = rms;
   }else if(est > 0){
-    if(vmax > extremo) extremo = vmax;
+    if(rms > extremo) extremo = rms;
   }
 
   if(est !== 0 && ahora - tUltBeep > REPETIR_SONIDO_MS){
@@ -446,10 +446,10 @@ function revisarEventos(vmin, vmax){
   const al = document.getElementById('alarma');
   if(est < 0){
     al.className = 'bajo';
-    al.textContent = '⚠ SUBTENSIÓN: ' + extremo.toFixed(1) + ' V';
+    al.textContent = '⚠ SUBTENSIÓN: ' + rms.toFixed(1) + ' V';
   }else if(est > 0){
     al.className = 'alto';
-    al.textContent = '⚠ SOBRETENSIÓN: ' + extremo.toFixed(1) + ' V';
+    al.textContent = '⚠ SOBRETENSIÓN: ' + rms.toFixed(1) + ' V';
   }else{
     al.className = '';
     al.textContent = 'Tensión normal (' + V_BAJO + '–' + V_ALTO + ' V)';
@@ -482,7 +482,7 @@ async function leer(){
     if(filas.length){
       const u = filas[0];
       const nuevas = ultimoId ? filas.filter(f => f.id > ultimoId).reverse() : [u];
-      for(const f of nuevas) revisarEventos(f.rms_min, f.rms_max);
+      for(const f of nuevas) revisarEventos(f.rms);
       if(u.id !== ultimoId) tNuevo = performance.now();
       ultimoId = u.id;
 
