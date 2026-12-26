@@ -3,11 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>ESP32-C3 RMS + FFT</title>
+<title>ESP32-C3 RMS + FFT & Cuentos</title>
 <style>
   html,body{height:100%;margin:0}
   body{font-family:Arial,sans-serif;background:#111;color:#eee;text-align:center;
        display:flex;flex-direction:column;height:100dvh;padding:8px;box-sizing:border-box;gap:6px}
+  .nav-tabs{display:flex;justify-content:center;gap:8px;flex-shrink:0}
+  .tab-btn{background:#1c1c1c;color:#bbb;border:1px solid #444;padding:6px 14px;border-radius:6px;cursor:pointer;font-size:.9em}
+  .tab-btn.act{background:#163242;border-color:#4fc3f7;color:#4fc3f7;font-weight:bold}
+
+  /* Vista Medidor */
+  #vistaMedidor{flex:1;min-height:0;display:flex;flex-direction:column;gap:6px}
   h1{font-size:1.2em;margin:0}
   .fila{display:flex;justify-content:center;align-items:baseline;gap:30px;flex-wrap:wrap}
   .caja{display:flex;align-items:baseline;gap:8px}
@@ -17,7 +23,7 @@
   .panel{flex:1;min-height:0;position:relative}
   canvas{position:absolute;left:0;top:0;width:100%;height:100%;background:#000;border:1px solid #444;box-sizing:border-box}
   .ctl{display:flex;align-items:center;gap:8px;justify-content:center;flex-wrap:wrap}
-  button{background:#222;color:#eee;border:1px solid #555;padding:5px 12px;border-radius:4px}
+  button{background:#222;color:#eee;border:1px solid #555;padding:5px 12px;border-radius:4px;cursor:pointer}
   button.act{border-color:#4fc3f7;color:#4fc3f7}
   #estado{font-size:.75em;color:#777}
   #estado.mal{color:#f66}
@@ -31,6 +37,30 @@
   #tabla{max-height:30vh;overflow:auto}
   #registro table{margin:0 auto;border-collapse:collapse}
   #registro td,#registro th{padding:2px 8px;border-bottom:1px solid #333}
+
+  /* Vista Cuentos */
+  #vistaCuentos{flex:1;min-height:0;display:none;flex-direction:column;gap:8px;text-align:left;max-width:1100px;width:100%;margin:0 auto}
+  .cuentos-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;background:#181818;padding:8px 12px;border:1px solid #333;border-radius:6px}
+  .cuentos-bar select,.cuentos-bar button{background:#222;color:#eee;border:1px solid #555;padding:6px 10px;border-radius:4px}
+  .cuentos-grid{flex:1;min-height:0;display:grid;grid-template-columns:1.6fr 1fr;gap:10px}
+  .cuento-texto{background:#181818;border:1px solid #333;border-radius:6px;padding:16px;overflow:auto;line-height:1.9;font-size:1.05em}
+  .cuento-texto p{margin:0 0 12px}
+  .pal{cursor:pointer;padding:1px 2px;border-radius:3px;transition:background .12s}
+  .pal:hover{background:rgba(79,195,247,.22);color:#81d4fa}
+  .pal.sel{background:#4fc3f7;color:#111;font-weight:bold}
+  .dic-panel{background:#181818;border:1px solid #333;border-radius:6px;padding:14px;overflow:auto;display:flex;flex-direction:column;gap:10px}
+  .dic-head{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid #333;padding-bottom:8px}
+  .dic-word{font-size:1.35em;color:#4fc3f7;font-weight:bold}
+  .dic-badge{font-size:.75em;background:#263238;color:#81c784;padding:2px 8px;border-radius:999px}
+  .dic-trad{font-size:1.05em;color:#fff}
+  .dic-tabla{width:100%;border-collapse:collapse;font-size:.86em}
+  .dic-tabla th,.dic-tabla td{border-bottom:1px solid #2c2c2c;padding:5px 6px;text-align:left}
+  .dic-tabla th{color:#aaa;width:42%}
+  .dic-nota{font-size:.78em;color:#888}
+
+  @media (max-width:800px){
+    .cuentos-grid{grid-template-columns:1fr;grid-template-rows:1.25fr 1fr}
+  }
   @media (max-height:500px){
     body{padding:4px;gap:3px}
     h1{display:none}
@@ -41,46 +71,102 @@
 </style>
 </head>
 <body>
-  <h1>Medidor AC - ESP32-C3</h1>
-  <div class="fila">
-    <div class="caja"><span class="etq">RMS</span><span class="valor" id="rms">--</span></div>
-    <div class="caja"><span class="etq">Máx </span><span class="valor" id="vmax" style="color:#81c784">--</span></div>
-    <div class="caja"><span class="etq">Mín </span><span class="valor" id="vmin" style="color:#ffb74d">--</span></div>
-  </div>
-  <div id="alarma">Esperando datos...</div>
-  <div id="eventos">Bajas: 0 · Altas: 0</div>
-  <div id="cont">
-    <div class="panel" id="pSenal"><canvas id="cSenal"></canvas></div>
-    <div class="panel" id="pFft"><canvas id="cFft"></canvas></div>
-  </div>
-  <details id="registro">
-    <summary>Ver registro de eventos</summary>
-    <select id="periodo">
-      <option value="1">Hoy</option>
-      <option value="7">Últimos 7 días</option>
-      <option value="30">Últimos 30 días</option>
-    </select>
-    <span id="total"></span>
-    <div id="tabla"></div>
-  </details>
+  <nav class="nav-tabs">
+    <button class="tab-btn act" data-tab="medidor">⚡ Medidor AC</button>
+    <button class="tab-btn" data-tab="cuentos">📖 Cuentos en inglés</button>
+  </nav>
 
-  <div class="ctl">
-    <button id="bSonido">🔕 Sonido: OFF</button>
-    <span id="temp" class="etq">Chip: -- °C</span>
-    <span id="estado">--</span>
-  </div>
+  <!-- ================= VISTA MEDIDOR ================= -->
+  <section id="vistaMedidor">
+    <h1>Medidor AC - ESP32-C3</h1>
+    <div class="fila">
+      <div class="caja"><span class="etq">RMS</span><span class="valor" id="rms">--</span></div>
+      <div class="caja"><span class="etq">Máx </span><span class="valor" id="vmax" style="color:#81c784">--</span></div>
+      <div class="caja"><span class="etq">Mín </span><span class="valor" id="vmin" style="color:#ffb74d">--</span></div>
+    </div>
+    <div id="alarma">Esperando datos...</div>
+    <div id="eventos">Bajas: 0 · Altas: 0</div>
+    <div id="cont">
+      <div class="panel" id="pSenal"><canvas id="cSenal"></canvas></div>
+      <div class="panel" id="pFft"><canvas id="cFft"></canvas></div>
+    </div>
+    <details id="registro">
+      <summary>Ver registro de eventos</summary>
+      <select id="periodo">
+        <option value="1">Hoy</option>
+        <option value="7">Últimos 7 días</option>
+        <option value="30">Últimos 30 días</option>
+      </select>
+      <span id="total"></span>
+      <div id="tabla"></div>
+    </details>
+
+    <div class="ctl">
+      <button id="bSonido">🔕 Sonido: OFF</button>
+      <span id="temp" class="etq">Chip: -- °C</span>
+      <span id="estado">--</span>
+    </div>
+  </section>
+
+  <!-- ================= VISTA CUENTOS ================= -->
+  <section id="vistaCuentos">
+    <div class="cuentos-bar">
+      <div>
+        <label for="selCuento">Cuento:</label>
+        <select id="selCuento"></select>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button id="btnLeerCuento">🔊 Leer cuento</button>
+        <button id="btnDetenerVoz">⏹ Detener</button>
+      </div>
+    </div>
+
+    <div class="cuentos-grid">
+      <article class="cuento-texto" id="contenidoCuento"></article>
+      <aside class="dic-panel" id="panelDic">
+        <div class="dic-head">
+          <span class="dic-word" id="dicPalabra">Toca una palabra</span>
+          <span class="dic-badge" id="dicTipo">---</span>
+        </div>
+        <div class="dic-trad" id="dicTraduccion">Haz clic o toca cualquier palabra del cuento para ver su traducción y conjugaciones.</div>
+        <button id="btnPronunciar" style="display:none;align-self:flex-start">🔊 Pronunciar palabra</button>
+        <div id="dicConjugaciones"></div>
+        <div class="dic-nota" id="dicNota">Incluye diccionario local sin conexión y consulta automática en línea para palabras nuevas.</div>
+      </aside>
+    </div>
+  </section>
 
 <script>
+// ---------- Navegación entre pestañas ----------
+const tabs = document.querySelectorAll('.tab-btn');
+const vistaMedidor = document.getElementById('vistaMedidor');
+const vistaCuentos = document.getElementById('vistaCuentos');
+
+tabs.forEach(btn => {
+  btn.addEventListener('click', () => {
+    const tab = btn.dataset.tab;
+    tabs.forEach(b => b.classList.toggle('act', b === btn));
+    vistaMedidor.style.display = tab === 'medidor' ? 'flex' : 'none';
+    vistaCuentos.style.display = tab === 'cuentos' ? 'flex' : 'none';
+    if(tab === 'medidor'){
+      ajustar(cS, ctxS, pS, dibujarSenal);
+      ajustar(cF, ctxF, pF, dibujarFft);
+    }else{
+      window.speechSynthesis?.cancel();
+    }
+  });
+});
+
 // ---------- Supabase ----------
 const URL_BASE = 'https://ksdugghbjsapiikwmqle.supabase.co/rest/v1/';
 const KEY = 'sb_publishable_YUg-2KqqqPXdFbCZy8BYoQ_RzVe6yUj';
-const PERIODO_MS = 1000;   // cada cuanto consulta la pagina
+const PERIODO_MS = 1000;
 
 const FS = 1200;
 const VENTANA_S = 0.2;
 const N = VENTANA_S * FS;
 const VMAX = 200;
-const FACTOR = 752;        // pin -> voltaje real de red
+const FACTOR = 752;
 const NFFT = 1024;
 const F_RED = 60;
 const V_BAJO = 100;
@@ -101,7 +187,6 @@ let datos = [];
 let esp = null, picos = [], thd = null;
 let fallos = 0;
 
-// ---------- Canvas ----------
 function ajustar(cv, ctx, panel, dibujar){
   const r = panel.getBoundingClientRect();
   if(r.width < 2 || r.height < 2) return;
@@ -119,39 +204,28 @@ function observar(cv, ctx, panel, dibujar){
   f();
 }
 
-// ---------- Grafica de la senal ----------
 function dibujarSenal(){
   const W = cS.clientWidth, H = cS.clientHeight;
-  const w = W - M.izq - M.der;
-  const h = H - M.arr - M.aba;
+  const w = W - M.izq - M.der, h = H - M.arr - M.aba;
   if(w < 10 || h < 10) return;
   const ctx = ctxS;
   ctx.clearRect(0,0,W,H);
-
-  ctx.font = '11px Arial';
-  ctx.textAlign = 'right';
-  ctx.lineWidth = 1;
+  ctx.font = '11px Arial'; ctx.textAlign = 'right'; ctx.lineWidth = 1;
   for(let k=0; k<=8; k++){
     const v = -VMAX + k * (VMAX/4);
     const y = M.arr + h - ((v + VMAX) / (2*VMAX)) * h;
     ctx.strokeStyle = (k==4) ? '#555' : '#222';
     ctx.beginPath(); ctx.moveTo(M.izq,y); ctx.lineTo(M.izq+w,y); ctx.stroke();
-    ctx.fillStyle = '#888';
-    ctx.fillText(v.toFixed(0)+' V', M.izq-5, y+4);
+    ctx.fillStyle = '#888'; ctx.fillText(v.toFixed(0)+' V', M.izq-5, y+4);
   }
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#888';
+  ctx.textAlign = 'center'; ctx.fillStyle = '#888';
   ctx.fillText('-' + VENTANA_S + ' s', M.izq + 15, H-4);
   ctx.fillText('ahora', M.izq + w - 15, H-4);
-
   const total = datos.length;
   if(total < 2) return;
-
-  // disparo en un cruce por cero ascendente, para que la onda quede quieta
   let start = Math.max(0, total - N);
   if(total >= N + 12){
-    const iMax = total - 1 - N;
-    const iMin = Math.max(2, iMax - 60);
+    const iMax = total - 1 - N, iMin = Math.max(2, iMax - 60);
     for(let i = iMax; i >= iMin; i--){
       if(datos[i-2] < 0 && datos[i-1] < 0 && datos[i] >= 0){
         start = (i - 1) + (-datos[i-1]) / (datos[i] - datos[i-1]);
@@ -159,27 +233,14 @@ function dibujarSenal(){
       }
     }
   }
-
   const yDe = v => M.arr + h/2 - (v / 1000 * FACTOR / VMAX) * (h/2);
   const xDe = i => M.izq + (i - start) / N * w;
-
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(M.izq, M.arr, w, h);
-  ctx.clip();
-  ctx.strokeStyle = '#4fc3f7';
-  ctx.lineWidth = 1.5;
-  ctx.lineJoin = 'round';
-  ctx.beginPath();
-
-  const iIni = Math.max(0, Math.floor(start) - 1);
-  const iFin = Math.min(total - 1, Math.ceil(start + N) + 1);
+  ctx.save(); ctx.beginPath(); ctx.rect(M.izq, M.arr, w, h); ctx.clip();
+  ctx.strokeStyle = '#4fc3f7'; ctx.lineWidth = 1.5; ctx.lineJoin = 'round'; ctx.beginPath();
+  const iIni = Math.max(0, Math.floor(start) - 1), iFin = Math.min(total - 1, Math.ceil(start + N) + 1);
   const SUB = 8;
   for(let i = iIni; i < iFin; i++){
-    const p0 = datos[Math.max(0, i - 1)];
-    const p1 = datos[i];
-    const p2 = datos[i + 1];
-    const p3 = datos[Math.min(total - 1, i + 2)];
+    const p0 = datos[Math.max(0, i - 1)], p1 = datos[i], p2 = datos[i + 1], p3 = datos[Math.min(total - 1, i + 2)];
     for(let s = 0; s < SUB; s++){
       const t = s / SUB, t2 = t * t, t3 = t2 * t;
       const v = 0.5 * ((2*p1) + (-p0 + p2)*t + (2*p0 - 5*p1 + 4*p2 - p3)*t2 + (-p0 + 3*p1 - 3*p2 + p3)*t3);
@@ -187,18 +248,14 @@ function dibujarSenal(){
       if(i === iIni && s === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     }
   }
-  ctx.lineTo(xDe(iFin), yDe(datos[iFin]));
-  ctx.stroke();
-  ctx.restore();
+  ctx.lineTo(xDe(iFin), yDe(datos[iFin])); ctx.stroke(); ctx.restore();
 }
 
-// ---------- FFT ----------
 const A0 = 0.21557895;
 const ventana = new Float64Array(NFFT);
 for(let n=0; n<NFFT; n++){
   const x = 2*Math.PI*n/NFFT;
-  ventana[n] = A0 - 0.41663158*Math.cos(x) + 0.277263158*Math.cos(2*x)
-                  - 0.083578947*Math.cos(3*x) + 0.006947368*Math.cos(4*x);
+  ventana[n] = A0 - 0.41663158*Math.cos(x) + 0.277263158*Math.cos(2*x) - 0.083578947*Math.cos(3*x) + 0.006947368*Math.cos(4*x);
 }
 const re = new Float64Array(NFFT), im = new Float64Array(NFFT);
 const rev = new Uint16Array(NFFT);
@@ -215,186 +272,116 @@ const cosT = new Float64Array(NFFT/2), sinT = new Float64Array(NFFT/2);
     sinT[k] = -Math.sin(2*Math.PI*k/NFFT);
   }
 })();
-
 function fft(){
   for(let i=0; i<NFFT; i++){
     const j = rev[i];
-    if(j > i){
-      let t = re[i]; re[i] = re[j]; re[j] = t;
-      t = im[i]; im[i] = im[j]; im[j] = t;
-    }
+    if(j > i){ let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
   }
   for(let size=2; size<=NFFT; size<<=1){
     const half = size >> 1, paso = NFFT / size;
     for(let i=0; i<NFFT; i+=size){
       for(let j=0, k=0; j<half; j++, k+=paso){
         const a = i + j, b = a + half;
-        const tr = re[b]*cosT[k] - im[b]*sinT[k];
-        const ti = re[b]*sinT[k] + im[b]*cosT[k];
-        re[b] = re[a] - tr; im[b] = im[a] - ti;
-        re[a] += tr;        im[a] += ti;
+        const tr = re[b]*cosT[k] - im[b]*sinT[k], ti = re[b]*sinT[k] + im[b]*cosT[k];
+        re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti;
       }
     }
   }
 }
-
 function calcularFft(){
   if(datos.length < NFFT){ esp = null; picos = []; thd = null; dibujarFft(); return; }
   const ini = datos.length - NFFT;
   let media = 0;
   for(let i=0; i<NFFT; i++) media += datos[ini + i];
   media /= NFFT;
-  for(let i=0; i<NFFT; i++){
-    re[i] = (datos[ini + i] - media) * ventana[i];
-    im[i] = 0;
-  }
+  for(let i=0; i<NFFT; i++){ re[i] = (datos[ini + i] - media) * ventana[i]; im[i] = 0; }
   fft();
-  const maxK = NFFT/2;
-  esp = new Float64Array(maxK + 1);
+  const maxK = NFFT/2; esp = new Float64Array(maxK + 1);
   for(let k=1; k<=maxK; k++){
     const pico = 2 * Math.hypot(re[k], im[k]) / (NFFT * A0);
     esp[k] = pico / Math.SQRT2 / 1000 * FACTOR;
   }
-  analizar();
-  dibujarFft();
+  analizar(); dibujarFft();
 }
-
 function analizar(){
-  const maxK = NFFT/2;
-  const piso = 0.003 * FACTOR;
+  const maxK = NFFT/2, piso = 0.003 * FACTOR;
   let mx = 0;
   for(let k=3; k<maxK; k++) if(esp[k] > mx) mx = esp[k];
   const cand = [];
-  for(let k=3; k<maxK; k++){
-    if(esp[k] > esp[k-1] && esp[k] >= esp[k+1] && esp[k] > piso && esp[k] > 0.02*mx) cand.push(k);
-  }
+  for(let k=3; k<maxK; k++) if(esp[k] > esp[k-1] && esp[k] >= esp[k+1] && esp[k] > piso && esp[k] > 0.02*mx) cand.push(k);
   cand.sort((a,b) => esp[b] - esp[a]);
   const acept = [];
   for(const k of cand){
     const f = k * FS / NFFT;
-    if(acept.every(p => Math.abs(p.f - f) > 10)) acept.push({f:f, a:esp[k]});
+    if(acept.every(p => Math.abs(p.f - f) > 10)) acept.push({f, a:esp[k]});
     if(acept.length >= 8) break;
   }
   picos = []; thd = null;
   if(!acept.length) return;
   const cerca = acept.filter(p => p.f >= 45 && p.f <= 75).sort((a,b) => b.a - a.a);
   const f1 = cerca.length ? cerca[0] : acept[0];
-  for(const p of acept){
-    p.n = Math.max(1, Math.round(p.f / f1.f));
-    p.pct = p.a / f1.a * 100;
-  }
+  for(const p of acept){ p.n = Math.max(1, Math.round(p.f / f1.f)); p.pct = p.a / f1.a * 100; }
   picos = acept.slice(0, 5);
   let s = 0;
-  for(const p of acept){
-    if(p.n >= 2 && p.n <= 4 && Math.abs(p.f - p.n * f1.f) < 8) s += p.a * p.a;
-  }
+  for(const p of acept) if(p.n >= 2 && p.n <= 4 && Math.abs(p.f - p.n * f1.f) < 8) s += p.a * p.a;
   thd = Math.sqrt(s) / f1.a * 100;
 }
-
 function dibujarFft(){
   const W = cF.clientWidth, H = cF.clientHeight;
-  const w = W - M.izq - M.der;
-  const h = H - M.arr - M.aba;
+  const w = W - M.izq - M.der, h = H - M.arr - M.aba;
   if(w < 10 || h < 10) return;
-  const ctx = ctxF;
-  ctx.clearRect(0,0,W,H);
-  ctx.font = '11px Arial';
-  if(!esp){
-    ctx.fillStyle = '#888';
-    ctx.textAlign = 'center';
-    ctx.fillText('Acumulando datos para la FFT...', W/2, H/2);
-    return;
-  }
-  const maxK = NFFT/2;
-  let mx = 0;
+  const ctx = ctxF; ctx.clearRect(0,0,W,H); ctx.font = '11px Arial';
+  if(!esp){ ctx.fillStyle = '#888'; ctx.textAlign = 'center'; ctx.fillText('Acumulando datos para la FFT...', W/2, H/2); return; }
+  const maxK = NFFT/2; let mx = 0;
   for(let k=3; k<=maxK; k++) if(esp[k] > mx) mx = esp[k];
-  const ymax = Math.max(mx * 1.25, 0.01 * FACTOR);
-  const fmax = FS / 2;
-
-  ctx.textAlign = 'right';
-  ctx.lineWidth = 1;
+  const ymax = Math.max(mx * 1.25, 0.01 * FACTOR), fmax = FS / 2;
+  ctx.textAlign = 'right'; ctx.lineWidth = 1;
   for(let k=0; k<=4; k++){
-    const v = ymax * k / 4;
-    const y = M.arr + h - (v / ymax) * h;
-    ctx.strokeStyle = '#222';
-    ctx.beginPath(); ctx.moveTo(M.izq,y); ctx.lineTo(M.izq+w,y); ctx.stroke();
-    ctx.fillStyle = '#888';
-    ctx.fillText(v.toFixed(v < 10 ? 2 : 1) + ' V', M.izq-5, y+4);
+    const v = ymax * k / 4, y = M.arr + h - (v / ymax) * h;
+    ctx.strokeStyle = '#222'; ctx.beginPath(); ctx.moveTo(M.izq,y); ctx.lineTo(M.izq+w,y); ctx.stroke();
+    ctx.fillStyle = '#888'; ctx.fillText(v.toFixed(v < 10 ? 2 : 1) + ' V', M.izq-5, y+4);
   }
   for(let f=0; f<=fmax; f+=(w < 500 ? 2*F_RED : F_RED)){
     const x = M.izq + f / fmax * w;
-    ctx.strokeStyle = '#222';
-    ctx.beginPath(); ctx.moveTo(x,M.arr); ctx.lineTo(x,M.arr+h); ctx.stroke();
-    ctx.fillStyle = '#888';
-    ctx.textAlign = (f == 0) ? 'left' : (f >= fmax ? 'right' : 'center');
+    ctx.strokeStyle = '#222'; ctx.beginPath(); ctx.moveTo(x,M.arr); ctx.lineTo(x,M.arr+h); ctx.stroke();
+    ctx.fillStyle = '#888'; ctx.textAlign = (f == 0) ? 'left' : (f >= fmax ? 'right' : 'center');
     ctx.fillText(f + ' Hz', x, H-4);
   }
-
-  const yDe = v => M.arr + h - (v / ymax) * h;
-  const xDe = k => M.izq + (k * FS / NFFT) / fmax * w;
-  ctx.beginPath();
-  ctx.moveTo(M.izq, M.arr + h);
+  const yDe = v => M.arr + h - (v / ymax) * h, xDe = k => M.izq + (k * FS / NFFT) / fmax * w;
+  ctx.beginPath(); ctx.moveTo(M.izq, M.arr + h);
   for(let k=1; k<=maxK; k++) ctx.lineTo(xDe(k), yDe(esp[k]));
-  ctx.lineTo(M.izq + w, M.arr + h);
-  ctx.closePath();
-  ctx.fillStyle = 'rgba(79,195,247,0.25)';
-  ctx.fill();
-  ctx.strokeStyle = '#4fc3f7';
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  for(let k=1; k<=maxK; k++){
-    if(k == 1) ctx.moveTo(xDe(k), yDe(esp[k])); else ctx.lineTo(xDe(k), yDe(esp[k]));
-  }
+  ctx.lineTo(M.izq + w, M.arr + h); ctx.closePath();
+  ctx.fillStyle = 'rgba(79,195,247,0.25)'; ctx.fill();
+  ctx.strokeStyle = '#4fc3f7'; ctx.lineWidth = 1.2; ctx.beginPath();
+  for(let k=1; k<=maxK; k++){ if(k == 1) ctx.moveTo(xDe(k), yDe(esp[k])); else ctx.lineTo(xDe(k), yDe(esp[k])); }
   ctx.stroke();
-
   ctx.fillStyle = '#ffb300';
-  for(const p of picos){
-    const x = M.izq + p.f / fmax * w;
-    ctx.beginPath(); ctx.arc(x, yDe(p.a), 3, 0, 2*Math.PI); ctx.fill();
-  }
-
-  const lineas = [];
-  for(const p of picos){
-    lineas.push(p.n + 'º  ' + p.f.toFixed(0) + ' Hz  ' + p.a.toFixed(2) + ' V  ' + p.pct.toFixed(0) + ' %');
-  }
+  for(const p of picos){ const x = M.izq + p.f / fmax * w; ctx.beginPath(); ctx.arc(x, yDe(p.a), 3, 0, 2*Math.PI); ctx.fill(); }
+  const lineas = picos.map(p => p.n + 'º  ' + p.f.toFixed(0) + ' Hz  ' + p.a.toFixed(2) + ' V  ' + p.pct.toFixed(0) + ' %');
   if(thd !== null) lineas.push('THD (2º-4º): ' + thd.toFixed(1) + ' %');
-  const maxLin = Math.max(0, Math.floor((h - 6) / 14));
-  const mostrar = lineas.slice(0, maxLin);
+  const mostrar = lineas.slice(0, Math.max(0, Math.floor((h - 6) / 14)));
   if(mostrar.length){
-    ctx.font = '12px Arial';
-    const ancho = 200;
-    const x0 = M.izq + w - ancho - 4, y0 = M.arr + 4;
-    ctx.fillStyle = 'rgba(0,0,0,0.7)';
-    ctx.fillRect(x0, y0, ancho, mostrar.length * 14 + 4);
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#ddd';
+    ctx.font = '12px Arial'; const ancho = 200, x0 = M.izq + w - ancho - 4, y0 = M.arr + 4;
+    ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(x0, y0, ancho, mostrar.length * 14 + 4);
+    ctx.textAlign = 'left'; ctx.fillStyle = '#ddd';
     mostrar.forEach((t, i) => ctx.fillText(t, x0 + 6, y0 + 13 + i * 14));
   }
 }
 
-// ---------- Sonido de alarma ----------
 const REPETIR_SONIDO_MS = 2000;
 let audio = null, sonidoOn = false;
-
 function tono(f, d, t){
   const o = audio.createOscillator(), g = audio.createGain();
-  o.type = 'square';
-  o.frequency.value = f;
-  g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(0.25, t + 0.01);
+  o.type = 'square'; o.frequency.value = f;
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25, t + 0.01);
   g.gain.exponentialRampToValueAtTime(0.0001, t + d);
-  o.connect(g); g.connect(audio.destination);
-  o.start(t); o.stop(t + d + 0.02);
+  o.connect(g); g.connect(audio.destination); o.start(t); o.stop(t + d + 0.02);
 }
 function sonar(tipo){
   if(!sonidoOn || !audio) return;
   const t = audio.currentTime;
-  if(tipo > 0){
-    for(let i = 0; i < 3; i++) tono(1200, 0.12, t + i * 0.18);
-  }else{
-    tono(500, 0.25, t);
-    tono(330, 0.35, t + 0.3);
-  }
+  if(tipo > 0){ for(let i = 0; i < 3; i++) tono(1200, 0.12, t + i * 0.18); }
+  else{ tono(500, 0.25, t); tono(330, 0.35, t + 0.3); }
 }
 const bSon = document.getElementById('bSonido');
 bSon.addEventListener('click', () => {
@@ -406,71 +393,36 @@ bSon.addEventListener('click', () => {
   if(sonidoOn) tono(880, 0.1, audio.currentTime);
 });
 
-// ---------- Eventos de tension (segun el RMS) ----------
-let est = 0;
-let nBajos = 0, nAltos = 0;
-let extremo = 0, tIniEv = 0;
-let ultimoEv = '';
-let tUltBeep = -Infinity;
-
+let est = 0, nBajos = 0, nAltos = 0, extremo = 0, tIniEv = 0, ultimoEv = '', tUltBeep = -Infinity;
 function revisarEventos(rms){
   if(rms == null || isNaN(rms)) return;
   const ahora = performance.now();
   const bajo = rms < (est === -1 ? V_BAJO + HIST_V : V_BAJO);
   const alto = rms > (est === 1 ? V_ALTO - HIST_V : V_ALTO);
   const nuevo = bajo ? -1 : (alto ? 1 : 0);
-
   if(nuevo !== est){
-    if(est !== 0){
-      ultimoEv = (est < 0 ? 'Subtensión ' : 'Sobretensión ') + extremo.toFixed(1) + ' V, ' +
-                 ((ahora - tIniEv) / 1000).toFixed(1) + ' s';
-    }
-    if(nuevo !== 0){
-      if(nuevo < 0) nBajos++; else nAltos++;
-      tIniEv = ahora;
-      extremo = rms;
-      tUltBeep = -Infinity;
-    }
+    if(est !== 0) ultimoEv = (est < 0 ? 'Subtensión ' : 'Sobretensión ') + extremo.toFixed(1) + ' V, ' + ((ahora - tIniEv) / 1000).toFixed(1) + ' s';
+    if(nuevo !== 0){ if(nuevo < 0) nBajos++; else nAltos++; tIniEv = ahora; extremo = rms; tUltBeep = -Infinity; }
     est = nuevo;
-  }else if(est < 0){
-    if(rms < extremo) extremo = rms;
-  }else if(est > 0){
-    if(rms > extremo) extremo = rms;
-  }
-
-  if(est !== 0 && ahora - tUltBeep > REPETIR_SONIDO_MS){
-    sonar(est);
-    tUltBeep = ahora;
-  }
-
+  }else if(est < 0 && rms < extremo) extremo = rms;
+  else if(est > 0 && rms > extremo) extremo = rms;
+  if(est !== 0 && ahora - tUltBeep > REPETIR_SONIDO_MS){ sonar(est); tUltBeep = ahora; }
   const al = document.getElementById('alarma');
-  if(est < 0){
-    al.className = 'bajo';
-    al.textContent = '⚠ SUBTENSIÓN: ' + rms.toFixed(1) + ' V';
-  }else if(est > 0){
-    al.className = 'alto';
-    al.textContent = '⚠ SOBRETENSIÓN: ' + rms.toFixed(1) + ' V';
-  }else{
-    al.className = '';
-    al.textContent = 'Tensión normal (' + V_BAJO + '–' + V_ALTO + ' V)';
-  }
-  document.getElementById('eventos').textContent =
-    'Bajas: ' + nBajos + ' · Altas: ' + nAltos + (ultimoEv ? ' · Último: ' + ultimoEv : '');
+  if(est < 0){ al.className = 'bajo'; al.textContent = '⚠ SUBTENSIÓN: ' + rms.toFixed(1) + ' V'; }
+  else if(est > 0){ al.className = 'alto'; al.textContent = '⚠ SOBRETENSIÓN: ' + rms.toFixed(1) + ' V'; }
+  else{ al.className = ''; al.textContent = 'Tensión normal (' + V_BAJO + '–' + V_ALTO + ' V)'; }
+  document.getElementById('eventos').textContent = 'Bajas: ' + nBajos + ' · Altas: ' + nAltos + (ultimoEv ? ' · Último: ' + ultimoEv : '');
 }
 
-// ---------- Datos desde Supabase ----------
 let ultimoId = 0, ultimaOnda = '', tNuevo = performance.now();
-
 async function pedir(ruta){
-  const ctrl = new AbortController();
-  const to = setTimeout(() => ctrl.abort(), 5000);
+  const ctrl = new AbortController(), to = setTimeout(() => ctrl.abort(), 5000);
   try{
     const r = await fetch(URL_BASE + ruta, {headers:{apikey:KEY}, cache:'no-store', signal:ctrl.signal});
     if(!r.ok) throw new Error('HTTP ' + r.status);
     return await r.json();
   }finally{ clearTimeout(to); }
 }
-
 async function leer(){
   const t0 = performance.now();
   try{
@@ -478,14 +430,12 @@ async function leer(){
       pedir('mediciones?select=*&order=creado.desc&limit=10'),
       pedir('onda?select=actualizado,muestras')
     ]);
-
     if(filas.length){
       const u = filas[0];
       const nuevas = ultimoId ? filas.filter(f => f.id > ultimoId).reverse() : [u];
       for(const f of nuevas) revisarEventos(f.rms);
       if(u.id !== ultimoId) tNuevo = performance.now();
       ultimoId = u.id;
-
       const rec = filas.filter(f => new Date(u.creado) - new Date(f.creado) < VENTANA_MM_S * 1000);
       document.getElementById('rms').textContent  = u.rms.toFixed(1) + ' V';
       if(u.temp_chip != null){
@@ -496,60 +446,132 @@ async function leer(){
       document.getElementById('vmax').textContent = Math.max(...rec.map(f => f.rms_max)).toFixed(1) + ' V';
       document.getElementById('vmin').textContent = Math.min(...rec.map(f => f.rms_min)).toFixed(1) + ' V';
     }
-
     if(onda.length && onda[0].actualizado !== ultimaOnda){
-      ultimaOnda = onda[0].actualizado;
-      datos = onda[0].muestras;
-      dibujarSenal();
-      calcularFft();
+      ultimaOnda = onda[0].actualizado; datos = onda[0].muestras;
+      dibujarSenal(); calcularFft();
     }
-
     const sinDatos = performance.now() - tNuevo > 10000;
-    estado.textContent = sinDatos ? 'El medidor no está enviando datos'
-                       : 'red ' + Math.round(performance.now() - t0) + ' ms · fallos ' + fallos;
+    estado.textContent = sinDatos ? 'El medidor no está enviando datos' : 'red ' + Math.round(performance.now() - t0) + ' ms · fallos ' + fallos;
     estado.className = sinDatos ? 'mal' : '';
   }catch(e){
-    fallos++;
-    estado.textContent = 'sin respuesta (' + e.message + ') · fallos ' + fallos;
-    estado.className = 'mal';
+    fallos++; estado.textContent = 'sin respuesta (' + e.message + ') · fallos ' + fallos; estado.className = 'mal';
   }
   setTimeout(leer, Math.max(0, PERIODO_MS - (performance.now() - t0)));
 }
 
-// ---------- Registro de fallas ----------
 const registro = document.getElementById('registro');
 const periodo = document.getElementById('periodo');
-
 async function cargarEventos(){
   if(!registro.open) return;
-  const desde = new Date();
-  desde.setHours(0,0,0,0);                              // hoy a medianoche
-  desde.setDate(desde.getDate() - (periodo.value - 1));
+  const desde = new Date(); desde.setHours(0,0,0,0); desde.setDate(desde.getDate() - (periodo.value - 1));
   try{
     const ev = await pedir('eventos?select=*&order=inicio.desc&limit=1000&inicio=gte.' + desde.toISOString());
     document.getElementById('total').textContent = ev.length + ' eventos';
     const filas = ev.map(e => {
-      const d = new Date(e.inicio);
-      const dur = Math.round((new Date(e.fin) - d) / 1000) + 1;
+      const d = new Date(e.inicio), dur = Math.round((new Date(e.fin) - d) / 1000) + 1;
       return '<tr><td>' + d.toLocaleDateString('es-CO') + '</td><td>' + d.toLocaleTimeString('es-CO') +
              '</td><td style="color:' + (e.tipo === 'baja' ? '#ffb74d' : '#ff8a80') + '">' +
-             (e.tipo === 'baja' ? 'Subtensión' : 'Sobretensión') +
-             '</td><td>' + e.extremo.toFixed(1) + ' V</td><td>' + dur + ' s</td></tr>';
+             (e.tipo === 'baja' ? 'Subtensión' : 'Sobretensión') + '</td><td>' + e.extremo.toFixed(1) + ' V</td><td>' + dur + ' s</td></tr>';
     }).join('');
     document.getElementById('tabla').innerHTML = ev.length
       ? '<table><tr><th>Día</th><th>Hora</th><th>Tipo</th><th>Voltaje</th><th>Duración</th></tr>' + filas + '</table>'
       : 'Sin eventos en este periodo';
-  }catch(err){
-    document.getElementById('tabla').textContent = 'No se pudo cargar: ' + err.message;
-  }
+  }catch(err){ document.getElementById('tabla').textContent = 'No se pudo cargar: ' + err.message; }
 }
 registro.addEventListener('toggle', cargarEventos);
 periodo.addEventListener('change', cargarEventos);
 setInterval(cargarEventos, 10000);
-
 observar(cS, ctxS, pS, dibujarSenal);
 observar(cF, ctxF, pF, dibujarFft);
 leer();
-</script>
-</body>
-</html>
+
+// ---------- Cuentos interactivos + Traducción + Conjugaciones ----------
+const CUENTOS = [
+  {
+    titulo: 'Little Red Riding Hood (Caperucita Roja)',
+    parrafos: [
+      'Once upon a time, there was a sweet, cheerful girl whom everyone called Little Red Riding Hood, because her grandmother had given her a red velvet hooded cape that she never took off.',
+      'One morning, her mother called her and said: "Your grandmother is sick and weak. Take this basket with freshly baked bread, a little butter, and a bottle of wine. Go visit her, but don\'t stop along the way or talk to strangers."',
+      '"Yes, Mom, I\'ll go right away," Little Red Riding Hood promised, and set off down the path that wound through the forest.',
+      'Halfway there, a clever wolf stepped out from behind the trees. "Good morning, Little Red Riding Hood," he said in a soft voice. "Where are you going so early?"'
+    ]
+  },
+  {
+    titulo: 'The Fox and the Grapes (La zorra y las uvas)',
+    parrafos: [
+      'One hot afternoon, a hungry fox walked through the orchard and saw ripe grapes hanging high on a vine. He jumped and tried to reach them, but he could not.'
+    ]
+  }
+];
+
+const VERBOS_DB = {
+  be:      {es:'ser / estar', ps:'am/are · is', pc:'being', past:'was/were', pp:'been', fut:'will be'},
+  have:    {es:'tener / haber', ps:'have / has', pc:'having', past:'had', pp:'had', fut:'will have'},
+  do:      {es:'hacer', ps:'do / does', pc:'doing', past:'did', pp:'done', fut:'will do'},
+  say:     {es:'decir', ps:'say / says', pc:'saying', past:'said', pp:'said', fut:'will say'},
+  go:      {es:'ir', ps:'go / goes', pc:'going', past:'went', pp:'gone / been', fut:'will go'},
+  get:     {es:'obtener / llegar', ps:'get / gets', pc:'getting', past:'got', pp:'got / gotten', fut:'will get'},
+  make:    {es:'hacer / fabricar', ps:'make / makes', pc:'making', past:'made', pp:'made', fut:'will make'},
+  know:    {es:'saber / conocer', ps:'know / knows', pc:'knowing', past:'knew', pp:'known', fut:'will know'},
+  think:   {es:'pensar / creer', ps:'think / thinks', pc:'thinking', past:'thought', pp:'thought', fut:'will think'},
+  take:    {es:'tomar / llevar', ps:'take / takes', pc:'taking', past:'took', pp:'taken', fut:'will take'},
+  see:     {es:'ver', ps:'see / sees', pc:'seeing', past:'saw', pp:'seen', fut:'will see'},
+  come:    {es:'venir', ps:'come / comes', pc:'coming', past:'came', pp:'come', fut:'will come'},
+  want:    {es:'querer', ps:'want / wants', pc:'wanting', past:'wanted', pp:'wanted', fut:'will want'},
+  use:     {es:'usar', ps:'use / uses', pc:'using', past:'used', pp:'used', fut:'will use'},
+  find:    {es:'encontrar', ps:'find / finds', pc:'finding', past:'found', pp:'found', fut:'will find'},
+  give:    {es:'dar', ps:'give / gives', pc:'giving', past:'gave', pp:'given', fut:'will give'},
+  tell:    {es:'contar / decir', ps:'tell / tells', pc:'telling', past:'told', pp:'told', fut:'will tell'},
+  work:    {es:'trabajar', ps:'work / works', pc:'working', past:'worked', pp:'worked', fut:'will work'},
+  call:    {es:'llamar', ps:'call / calls', pc:'calling', past:'called', pp:'called', fut:'will call'},
+  try:     {es:'intentar / probar', ps:'try / tries', pc:'trying', past:'tried', pp:'tried', fut:'will try'},
+  ask:     {es:'preguntar / pedir', ps:'ask / asks', pc:'asking', past:'asked', pp:'asked', fut:'will ask'},
+  need:    {es:'necesitar', ps:'need / needs', pc:'needing', past:'needed', pp:'needed', fut:'will need'},
+  feel:    {es:'sentir', ps:'feel / feels', pc:'feeling', past:'felt', pp:'felt', fut:'will feel'},
+  become:  {es:'convertirse', ps:'become / becomes', pc:'becoming', past:'became', pp:'become', fut:'will become'},
+  leave:   {es:'salir / dejar', ps:'leave / leaves', pc:'leaving', past:'left', pp:'left', fut:'will leave'},
+  put:     {es:'poner', ps:'put / puts', pc:'putting', past:'put', pp:'put', fut:'will put'},
+  keep:    {es:'mantener', ps:'keep / keeps', pc:'keeping', past:'kept', pp:'kept', fut:'will keep'},
+  begin:   {es:'empezar', ps:'begin / begins', pc:'beginning', past:'began', pp:'begun', fut:'will begin'},
+  help:    {es:'ayudar', ps:'help / helps', pc:'helping', past:'helped', pp:'helped', fut:'will help'},
+  talk:    {es:'hablar', ps:'talk / talks', pc:'talking', past:'talked', pp:'talked', fut:'will talk'},
+  start:   {es:'empezar', ps:'start / starts', pc:'starting', past:'started', pp:'started', fut:'will start'},
+  show:    {es:'mostrar', ps:'show / shows', pc:'showing', past:'showed', pp:'shown', fut:'will show'},
+  hear:    {es:'oír', ps:'hear / hears', pc:'hearing', past:'heard', pp:'heard', fut:'will hear'},
+  play:    {es:'jugar / tocar', ps:'play / plays', pc:'playing', past:'played', pp:'played', fut:'will play'},
+  run:     {es:'correr', ps:'run / runs', pc:'running', past:'ran', pp:'run', fut:'will run'},
+  move:    {es:'mover', ps:'move / moves', pc:'moving', past:'moved', pp:'moved', fut:'will move'},
+  live:    {es:'vivir', ps:'live / lives', pc:'living', past:'lived', pp:'lived', fut:'will live'},
+  bring:   {es:'traer', ps:'bring / brings', pc:'bringing', past:'brought', pp:'brought', fut:'will bring'},
+  write:   {es:'escribir', ps:'write / writes', pc:'writing', past:'wrote', pp:'written', fut:'will write'},
+  promise: {es:'prometer', ps:'promise / promises', pc:'promising', past:'promised', pp:'promised', fut:'will promise'},
+  step:    {es:'dar un paso / salir', ps:'step / steps', pc:'stepping', past:'stepped', pp:'stepped', fut:'will step'},
+  walk:    {es:'caminar', ps:'walk / walks', pc:'walking', past:'walked', pp:'walked', fut:'will walk'},
+  see:     {es:'ver', ps:'see / sees', pc:'seeing', past:'saw', pp:'seen', fut:'will see'},
+  hang:    {es:'colgar', ps:'hang / hangs', pc:'hanging', past:'hung', pp:'hung', fut:'will hang'},
+  jump:    {es:'saltar', ps:'jump / jumps', pc:'jumping', past:'jumped', pp:'jumped', fut:'will jump'},
+  reach:   {es:'alcanzar', ps:'reach / reaches', pc:'reaching', past:'reached', pp:'reached', fut:'will reach'}
+};
+
+const FORMA_A_BASE = {
+  am:'be', is:'be', are:'be', was:'be', were:'be', been:'be', being:'be',
+  has:'have', had:'have', having:'have', does:'do', did:'do', done:'do', doing:'do',
+  says:'say', said:'say', saying:'say', goes:'go', went:'go', gone:'go', going:'go',
+  gets:'get', got:'get', gotten:'get', makes:'make', made:'make', knows:'know', knew:'know',
+  thinks:'think', thought:'think', takes:'take', took:'take', taken:'take',
+  sees:'see', saw:'see', seen:'see', comes:'come', came:'come', wants:'want', wanted:'want',
+  called:'call', given:'give', gave:'give', told:'tell', told:'tell', worked:'work',
+  asked:'ask', needed:'need', felt:'feel', became:'become', left:'leave', kept:'keep',
+  began:'begin', helped:'help', talked:'talk', started:'start', showed:'show', heard:'hear',
+  ran:'run', moved:'move', lived:'live', brought:'bring', wrote:'write', written:'write',
+  promised:'promise', stepped:'step', walked:'walk', hung:'hang', jumped:'jump', reached:'reach'
+};
+
+const PALABRAS_ES = {
+  once:'una vez', upon:'sobre / en', time:'tiempo', there:'allí / haber', sweet:'dulce',
+  cheerful:'alegre', girl:'niña', whom:'a quien', everyone:'todos', red:'rojo/a',
+  riding:'montando', hood:'capucha', because:'porque', grandmother:'abuela', velvet:'terciopelo',
+  hooded:'con capucha', cape:'capa', that:'que / ese', never:'nunca', off:'fuera / apagado',
+  one:'uno', morning:'mañana', mother:'madre', your:'tu', sick:'enfermo/a', weak:'débil',
+  basket:'cesta', with:'con', freshly:'recién', baked:'horneado', bread:'pan', little:'poco / pequeño',
+  butter:'mantequilla', and:'y', bottle:'botella', of:'de', but
