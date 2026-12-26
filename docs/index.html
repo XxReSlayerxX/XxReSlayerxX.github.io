@@ -52,21 +52,17 @@
   .dic-head{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid #333;padding-bottom:8px}
   .dic-word{font-size:1.35em;color:#4fc3f7;font-weight:bold}
   .dic-badge{font-size:.75em;background:#263238;color:#81c784;padding:2px 8px;border-radius:999px}
-  .dic-trad{font-size:1.05em;color:#fff}
+  .dic-trad{font-size:1.02em;color:#fff}
   .dic-tabla{width:100%;border-collapse:collapse;font-size:.86em}
   .dic-tabla th,.dic-tabla td{border-bottom:1px solid #2c2c2c;padding:5px 6px;text-align:left}
   .dic-tabla th{color:#aaa;width:42%}
   .dic-nota{font-size:.78em;color:#888}
 
-  .oracion-box{background:#141414;border:1px solid #2d2d2d;border-radius:6px;padding:10px;display:flex;flex-direction:column;gap:6px}
+  .oracion-box{background:#141414;border:1px solid #2d2d2d;border-radius:6px;padding:12px;display:flex;flex-direction:column;gap:6px}
   .oracion-lbl{font-size:.75em;color:#4fc3f7;text-transform:uppercase;letter-spacing:.04em}
-  .oracion-en{font-size:.92em;color:#cfd8dc;line-height:1.45}
-  .oracion-es{font-size:.95em;color:#fff;font-weight:500;line-height:1.45}
-  .desglose-lista{display:flex;flex-wrap:wrap;gap:6px}
-  .chip-pal{background:#202020;border:1px solid #383838;border-radius:5px;padding:4px 7px;font-size:.8em;cursor:pointer;text-align:left}
-  .chip-pal:hover{border-color:#4fc3f7}
-  .chip-pal strong{color:#81d4fa;display:block}
-  .chip-pal span{color:#ccc}
+  .oracion-en{font-size:.94em;color:#cfd8dc;line-height:1.5}
+  .oracion-es{font-size:1.02em;color:#fff;font-weight:600;line-height:1.5}
+  .expresion-tag{font-size:.82em;color:#ffb74d;background:#2a1d08;border:1px solid #6d4c16;border-radius:5px;padding:6px 8px}
 
   @media (max-width:800px){
     .cuentos-grid{grid-template-columns:1fr;grid-template-rows:1.25fr 1fr}
@@ -138,17 +134,16 @@
           <span class="dic-word" id="dicPalabra">Toca una palabra</span>
           <span class="dic-badge" id="dicTipo">---</span>
         </div>
-        <div class="dic-trad" id="dicTraduccion">Haz clic o toca cualquier palabra del cuento para ver su traducción, conjugaciones y la oración completa.</div>
+        <div class="dic-trad" id="dicTraduccion">Haz clic o toca cualquier palabra para ver su traducción completa en contexto y sus conjugaciones.</div>
         <button id="btnPronunciar" style="display:none;align-self:flex-start">🔊 Pronunciar palabra</button>
+        <div id="expresionBox" class="expresion-tag" style="display:none"></div>
         <div id="dicConjugaciones"></div>
         <div class="oracion-box" id="boxOracion" style="display:none">
-          <div class="oracion-lbl">Oración completa</div>
+          <div class="oracion-lbl">Traducción del conjunto (oración completa)</div>
           <div class="oracion-en" id="oracionEn"></div>
           <div class="oracion-es" id="oracionEs">Consultando...</div>
-          <div class="oracion-lbl" style="margin-top:4px">Palabra por palabra</div>
-          <div class="desglose-lista" id="desgloseOracion"></div>
         </div>
-        <div class="dic-nota" id="dicNota">Incluye diccionario local sin conexión y consulta automática en línea para palabras y frases nuevas.</div>
+        <div class="dic-nota" id="dicNota">Prioriza frases/expresiones completas y conjugaciones verbales.</div>
       </aside>
     </div>
   </section>
@@ -502,7 +497,7 @@ observar(cS, ctxS, pS, dibujarSenal);
 observar(cF, ctxF, pF, dibujarFft);
 leer();
 
-// ---------- Cuentos interactivos + Traducción + Conjugaciones ----------
+// ---------- Cuentos interactivos (Conjunto/Oración + Conjugaciones) ----------
 const CUENTOS = [
   {
     titulo: 'Little Red Riding Hood (Caperucita Roja)',
@@ -520,6 +515,20 @@ const CUENTOS = [
     ]
   }
 ];
+
+// Expresiones / conjuntos de palabras cuyo sentido cambia si se traducen sueltas
+const EXPRESIONES_ES = {
+  'once upon a time': 'Había una vez',
+  'little red riding hood': 'Caperucita Roja',
+  'took off': 'se quitó / despegó (de take off)',
+  'take off': 'quitarse / despegar',
+  'set off': 'partió / echó a andar',
+  'right away': 'enseguida / de inmediato',
+  'along the way': 'por el camino',
+  'stepped out': 'salió / apareció',
+  'good morning': 'buenos días',
+  'could not': 'no pudo'
+};
 
 const VERBOS_DB = {
   be:      {es:'ser / estar', ps:'am/are · is', pc:'being', past:'was/were', pp:'been', fut:'will be'},
@@ -583,23 +592,6 @@ const FORMA_A_BASE = {
   promised:'promise', stepped:'step', walked:'walk', hung:'hang', jumped:'jump', reached:'reach'
 };
 
-const PALABRAS_ES = {
-  once:'una vez', upon:'sobre / en', time:'tiempo', there:'allí / haber', sweet:'dulce',
-  cheerful:'alegre', girl:'niña', whom:'a quien', everyone:'todos', red:'rojo/a',
-  riding:'montando', hood:'capucha', because:'porque', grandmother:'abuela', velvet:'terciopelo',
-  hooded:'con capucha', cape:'capa', that:'que / ese', never:'nunca', off:'fuera / quitado',
-  one:'uno', morning:'mañana', mother:'madre', your:'tu', sick:'enfermo/a', weak:'débil',
-  basket:'cesta', with:'con', freshly:'recién', baked:'horneado', bread:'pan', little:'poco / pequeño',
-  butter:'mantequilla', and:'y', bottle:'botella', of:'de', but:'pero', don:'no (aux.)',
-  along:'a lo largo', way:'camino', or:'o', strangers:'extraños', yes:'sí', mom:'mamá',
-  right:'derecha / enseguida', away:'lejos / ya', down:'abajo / por', path:'sendero',
-  wound:'serpenteó', through:'a través de', forest:'bosque', halfway:'a mitad de camino',
-  clever:'astuto', wolf:'lobo', from:'desde / de', behind:'detrás de', trees:'árboles',
-  good:'bueno', he:'él', in:'en', soft:'suave', voice:'voz', where:'dónde', so:'tan',
-  early:'temprano', hot:'caluroso', afternoon:'tarde', hungry:'hambriento', fox:'zorra / zorro',
-  orchard:'huerto', ripe:'maduras', grapes:'uvas', high:'alto', vine:'vid', could:'podía'
-};
-
 const selCuento = document.getElementById('selCuento');
 const contenidoCuento = document.getElementById('contenidoCuento');
 const dicPalabra = document.getElementById('dicPalabra');
@@ -608,10 +600,10 @@ const dicTraduccion = document.getElementById('dicTraduccion');
 const dicConjugaciones = document.getElementById('dicConjugaciones');
 const dicNota = document.getElementById('dicNota');
 const btnPronunciar = document.getElementById('btnPronunciar');
+const expresionBox = document.getElementById('expresionBox');
 const boxOracion = document.getElementById('boxOracion');
 const oracionEn = document.getElementById('oracionEn');
 const oracionEs = document.getElementById('oracionEs');
-const desgloseOracion = document.getElementById('desgloseOracion');
 
 let palabraActual = '';
 let cuentosParseados = [];
@@ -656,6 +648,16 @@ function resolverBaseVerbo(w){
   return null;
 }
 
+function buscarExpresion(oracion, palabraLow){
+  const orLow = oracion.toLowerCase();
+  for(const [frase, trad] of Object.entries(EXPRESIONES_ES)){
+    if(orLow.includes(frase) && frase.includes(palabraLow)){
+      return `Expresión completa: "${frase}" → ${trad}`;
+    }
+  }
+  return '';
+}
+
 function renderConjugacion(base, conj){
   return `
     <table class="dic-tabla">
@@ -668,7 +670,7 @@ function renderConjugacion(base, conj){
     </table>`;
 }
 
-async function traducirTexto(texto){
+async function traducirConjunto(texto){
   const key = texto.trim().toLowerCase();
   if(!key) return '';
   if(cacheFrase.has(key)) return cacheFrase.get(key);
@@ -683,37 +685,22 @@ async function traducirTexto(texto){
   }
 }
 
-function tradRapidaPalabra(raw){
-  const low = raw.replace(/[^A-Za-z']/g, '').toLowerCase();
-  const base = resolverBaseVerbo(low);
-  if(base && VERBOS_DB[base]) return VERBOS_DB[base].es.split('/')[0].trim();
-  if(PALABRAS_ES[low]) return PALABRAS_ES[low].split('/')[0].trim();
-  return cacheFrase.get(low) || '...';
-}
-
-async function renderDesgloseOracion(oracion){
-  const tokens = oracion.match(/[A-Za-z']+/g) || [];
-  desgloseOracion.innerHTML = tokens.map(tok => {
-    const tr = tradRapidaPalabra(tok);
-    return `<button type="button" class="chip-pal" data-w="${tok}"><strong>${tok}</strong><span>${tr}</span></button>`;
-  }).join('');
-
-  const faltantes = [...new Set(tokens.filter(t => tradRapidaPalabra(t) === '...'))];
-  if(faltantes.length){
-    await Promise.all(faltantes.map(w => traducirTexto(w)));
-    desgloseOracion.querySelectorAll('.chip-pal').forEach(btn => {
-      const w = btn.dataset.w;
-      btn.querySelector('span').textContent = tradRapidaPalabra(w) || '—';
-    });
-  }
-}
-
 async function consultarPalabra(raw, idOr){
   palabraActual = raw.replace(/[^A-Za-z']/g, '');
   const low = palabraActual.toLowerCase();
+  const oracion = cuentosParseados[idOr] || '';
+
   dicPalabra.textContent = raw;
   btnPronunciar.style.display = palabraActual ? 'inline-block' : 'none';
   dicConjugaciones.innerHTML = '';
+
+  const expr = buscarExpresion(oracion, low);
+  if(expr){
+    expresionBox.style.display = 'block';
+    expresionBox.textContent = expr;
+  }else{
+    expresionBox.style.display = 'none';
+  }
 
   const base = resolverBaseVerbo(low);
   if(base && VERBOS_DB[base]){
@@ -721,27 +708,18 @@ async function consultarPalabra(raw, idOr){
     dicTipo.textContent = 'Verbo';
     dicTraduccion.textContent = `${v.es} (base: ${base})`;
     dicConjugaciones.innerHTML = renderConjugacion(base, v);
-    dicNota.textContent = 'Conjugación cargada desde el diccionario local.';
-  }else if(PALABRAS_ES[low]){
-    dicTipo.textContent = 'Palabra';
-    dicTraduccion.textContent = PALABRAS_ES[low];
-    dicNota.textContent = 'Traducción local.';
+    dicNota.textContent = 'Verbo conjugado + traducción de la oración completa.';
   }else{
-    dicTipo.textContent = 'Consultando...';
-    dicTraduccion.textContent = 'Buscando traducción...';
-    const tr = await traducirTexto(low);
-    dicTipo.textContent = 'En línea';
-    dicTraduccion.textContent = tr || 'Sin traducción disponible';
-    dicNota.textContent = 'Si es un verbo nuevo, agrégalo en VERBOS_DB para ver conjugaciones.';
+    dicTipo.textContent = 'En contexto';
+    dicTraduccion.textContent = expr ? 'Forma parte de una expresión; revisa la traducción del conjunto.' : 'Consulta el sentido en la oración completa abajo.';
+    dicNota.textContent = 'No se muestra traducción aislada para evitar cambios de significado.';
   }
 
-  const oracion = cuentosParseados[idOr];
   if(oracion){
     boxOracion.style.display = 'flex';
     oracionEn.textContent = oracion;
-    oracionEs.textContent = 'Traduciendo oración...';
-    renderDesgloseOracion(oracion);
-    const trOr = await traducirTexto(oracion);
+    oracionEs.textContent = 'Traduciendo conjunto...';
+    const trOr = await traducirConjunto(oracion);
     oracionEs.textContent = trOr || 'No disponible sin conexión';
   }
 }
@@ -752,14 +730,6 @@ contenidoCuento.addEventListener('click', e => {
   contenidoCuento.querySelectorAll('.pal.sel').forEach(el => el.classList.remove('sel'));
   span.classList.add('sel');
   consultarPalabra(span.dataset.w, Number(span.dataset.or));
-});
-
-desgloseOracion.addEventListener('click', e => {
-  const chip = e.target.closest('.chip-pal');
-  if(!chip) return;
-  const activeSpan = contenidoCuento.querySelector('.pal.sel');
-  const idOr = activeSpan ? Number(activeSpan.dataset.or) : 0;
-  consultarPalabra(chip.dataset.w, idOr);
 });
 
 selCuento.addEventListener('change', () => renderCuento(selCuento.value));
