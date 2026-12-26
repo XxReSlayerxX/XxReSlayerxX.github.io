@@ -574,4 +574,133 @@ const PALABRAS_ES = {
   hooded:'con capucha', cape:'capa', that:'que / ese', never:'nunca', off:'fuera / apagado',
   one:'uno', morning:'mañana', mother:'madre', your:'tu', sick:'enfermo/a', weak:'débil',
   basket:'cesta', with:'con', freshly:'recién', baked:'horneado', bread:'pan', little:'poco / pequeño',
-  butter:'mantequilla', and:'y', bottle:'botella', of:'de', but
+  butter:'mantequilla', and:'y', bottle:'botella', of:'de', but:'pero', don:'no (aux.)',
+  along:'a lo largo', way:'camino', or:'o', strangers:'extraños', yes:'sí', mom:'mamá',
+  right:'derecha / justo', away:'lejos / enseguida', down:'abajo / por', path:'sendero',
+  wound:'serpenteó (de wind)', through:'a través de', forest:' bosque', halfway:'a mitad de camino',
+  clever:'astuto', wolf:'lobo', from:'desde / de', behind:'detrás de', trees:'árboles',
+  good:'bueno', he:'él', in:'en', soft:'suave', voice:'voz', where:'dónde', so:'tan',
+  early:'temprano', hot:'caluroso', afternoon:'tarde', hungry:'hambriento', fox:'zorra / zorro',
+  orchard:'huerto', ripe:'maduras', grapes:'uvas', high:'alto', vine:'vid', could:'podía'
+};
+
+const selCuento = document.getElementById('selCuento');
+const contenidoCuento = document.getElementById('contenidoCuento');
+const dicPalabra = document.getElementById('dicPalabra');
+const dicTipo = document.getElementById('dicTipo');
+const dicTraduccion = document.getElementById('dicTraduccion');
+const dicConjugaciones = document.getElementById('dicConjugaciones');
+const dicNota = document.getElementById('dicNota');
+const btnPronunciar = document.getElementById('btnPronunciar');
+
+let palabraActual = '';
+const cacheTrad = new Map();
+
+CUENTOS.forEach((c, i) => {
+  const op = document.createElement('option');
+  op.value = i; op.textContent = c.titulo;
+  selCuento.appendChild(op);
+});
+
+function renderCuento(idx){
+  const c = CUENTOS[idx];
+  contenidoCuento.innerHTML = c.parrafos.map(p => {
+    const html = p.replace(/([A-Za-z']+)/g, m => `<span class="pal" data-w="${m}">${m}</span>`);
+    return `<p>${html}</p>`;
+  }).join('');
+}
+
+function resolverBaseVerbo(w){
+  const low = w.toLowerCase();
+  if(VERBOS_DB[low]) return low;
+  if(FORMA_A_BASE[low]) return FORMA_A_BASE[low];
+  if(low.endsWith('ied') && VERBOS_DB[low.slice(0,-3) + 'y']) return low.slice(0,-3) + 'y';
+  if(low.endsWith('ed') && VERBOS_DB[low.slice(0,-2)]) return low.slice(0,-2);
+  if(low.endsWith('ing') && VERBOS_DB[low.slice(0,-3)]) return low.slice(0,-3);
+  return null;
+}
+
+function renderConjugacion(base, conj){
+  return `
+    <table class="dic-tabla">
+      <tr><th>Infinitivo</th><td>to ${base}</td></tr>
+      <tr><th>Presente simple</th><td>${conj.ps}</td></tr>
+      <tr><th>Presente continuo</th><td>${conj.pc}</td></tr>
+      <tr><th>Pasado simple</th><td>${conj.past}</td></tr>
+      <tr><th>Presente perfecto</th><td>${conj.pp}</td></tr>
+      <tr><th>Futuro</th><td>${conj.fut}</td></tr>
+    </table>`;
+}
+
+async function traducirOnline(w){
+  const low = w.toLowerCase();
+  if(cacheTrad.has(low)) return cacheTrad.get(low);
+  try{
+    const r = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(low)}&langpair=en|es`);
+    const j = await r.json();
+    const tr = j?.responseData?.translatedText || '';
+    cacheTrad.set(low, tr);
+    return tr;
+  }catch{ return ''; }
+}
+
+async function consultarPalabra(raw){
+  palabraActual = raw.replace(/[^A-Za-z']/g, '');
+  const low = palabraActual.toLowerCase();
+  dicPalabra.textContent = raw;
+  btnPronunciar.style.display = palabraActual ? 'inline-block' : 'none';
+  dicConjugaciones.innerHTML = '';
+
+  const base = resolverBaseVerbo(low);
+  if(base && VERBOS_DB[base]){
+    const v = VERBOS_DB[base];
+    dicTipo.textContent = 'Verbo';
+    dicTraduccion.textContent = `${v.es} (base: ${base})`;
+    dicConjugaciones.innerHTML = renderConjugacion(base, v);
+    dicNota.textContent = 'Conjugación cargada desde el diccionario local.';
+    return;
+  }
+
+  if(PALABRAS_ES[low]){
+    dicTipo.textContent = 'Palabra';
+    dicTraduccion.textContent = PALABRAS_ES[low];
+    dicNota.textContent = 'Traducción local (no es un verbo conjugable en la base).';
+    return;
+  }
+
+  dicTipo.textContent = 'Consultando...';
+  dicTraduccion.textContent = 'Buscando traducción...';
+  const tr = await traducirOnline(low);
+  dicTipo.textContent = 'En línea';
+  dicTraduccion.textContent = tr || 'Sin traducción disponible';
+  dicNota.textContent = 'Para conjugaciones completas de verbos raros, puedes añadirlos en VERBOS_DB.';
+}
+
+contenidoCuento.addEventListener('click', e => {
+  const span = e.target.closest('.pal');
+  if(!span) return;
+  contenidoCuento.querySelectorAll('.pal.sel').forEach(el => el.classList.remove('sel'));
+  span.classList.add('sel');
+  consultarPalabra(span.dataset.w);
+});
+
+selCuento.addEventListener('change', () => renderCuento(selCuento.value));
+
+function hablar(texto, rate = 0.95){
+  if(!('speechSynthesis' in window)) return;
+  window.speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(texto);
+  u.lang = 'en-US'; u.rate = rate;
+  window.speechSynthesis.speak(u);
+}
+btnPronunciar.addEventListener('click', () => palabraActual && hablar(palabraActual, 0.85));
+document.getElementById('btnLeerCuento').addEventListener('click', () => {
+  const c = CUENTOS[selCuento.value];
+  hablar(c.parrafos.join(' '), 0.92);
+});
+document.getElementById('btnDetenerVoz').addEventListener('click', () => window.speechSynthesis?.cancel());
+
+renderCuento(0);
+</script>
+</body>
+</html>
