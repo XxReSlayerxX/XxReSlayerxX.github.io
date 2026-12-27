@@ -1,0 +1,737 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ESP32-C3 RMS + FFT & Cuentos</title>
+<style>
+  html,body{height:100%;margin:0}
+  body{font-family:Arial,sans-serif;background:#111;color:#eee;text-align:center;
+       display:flex;flex-direction:column;height:100dvh;padding:8px;box-sizing:border-box;gap:6px}
+  .nav-tabs{display:flex;justify-content:center;gap:8px;flex-shrink:0}
+  .tab-btn{background:#1c1c1c;color:#bbb;border:1px solid #444;padding:6px 14px;border-radius:6px;cursor:pointer;font-size:.9em}
+  .tab-btn.act{background:#163242;border-color:#4fc3f7;color:#4fc3f7;font-weight:bold}
+
+  /* Vista Medidor */
+  #vistaMedidor{flex:1;min-height:0;display:flex;flex-direction:column;gap:6px}
+  h1{font-size:1.2em;margin:0}
+  .fila{display:flex;justify-content:center;align-items:baseline;gap:30px;flex-wrap:wrap}
+  .caja{display:flex;align-items:baseline;gap:8px}
+  .valor{font-size:2em;color:#4fc3f7}
+  .etq{font-size:.9em;color:#aaa}
+  #cont{flex:1;min-height:0;display:flex;flex-direction:column;gap:6px}
+  .panel{flex:1;min-height:0;position:relative}
+  canvas{position:absolute;left:0;top:0;width:100%;height:100%;background:#000;border:1px solid #444;box-sizing:border-box}
+  .ctl{display:flex;align-items:center;gap:8px;justify-content:center;flex-wrap:wrap}
+  button{background:#222;color:#eee;border:1px solid #555;padding:5px 12px;border-radius:4px;cursor:pointer}
+  button.act{border-color:#4fc3f7;color:#4fc3f7;background:#163242}
+  #estado{font-size:.75em;color:#777}
+  #estado.mal{color:#f66}
+  #alarma{font-size:1em;padding:3px 12px;border-radius:4px;border:1px solid #2e7d32;color:#81c784;align-self:center}
+  #alarma.bajo{border-color:#f57c00;color:#ffb74d;background:#3a2200}
+  #alarma.alto{border-color:#d32f2f;color:#ff8a80;background:#3a0a0a}
+  #eventos{font-size:.75em;color:#888}
+  #registro{font-size:.85em}
+  #registro summary{cursor:pointer;color:#4fc3f7}
+  #registro select{background:#222;color:#eee;border:1px solid #555;padding:3px;margin:4px}
+  #tabla{max-height:30vh;overflow:auto}
+  #registro table{margin:0 auto;border-collapse:collapse}
+  #registro td,#registro th{padding:2px 8px;border-bottom:1px solid #333}
+
+  /* Vista Cuentos */
+  #vistaCuentos{flex:1;min-height:0;display:none;flex-direction:column;gap:8px;text-align:left;max-width:1160px;width:100%;margin:0 auto}
+  .cuentos-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;background:#181818;padding:8px 12px;border:1px solid #333;border-radius:6px}
+  .cuentos-bar select,.cuentos-bar button{background:#222;color:#eee;border:1px solid #555;padding:6px 10px;border-radius:4px}
+  .cuentos-grid{flex:1;min-height:0;display:grid;grid-template-columns:1.55fr 1.05fr;gap:10px}
+  .cuento-texto{background:#181818;border:1px solid #333;border-radius:6px;padding:16px;overflow:auto;line-height:1.95;font-size:1.05em;user-select:none}
+  .cuento-texto p{margin:0 0 12px}
+  .pal{cursor:pointer;padding:1px 2px;border-radius:3px;transition:background .12s}
+  .pal:hover{background:rgba(79,195,247,.22);color:#81d4fa}
+  .pal.es-bloque{border-bottom:1px dashed rgba(255,183,77,.45)}
+  .pal.sel{background:#4fc3f7;color:#111;font-weight:bold}
+  .pal.sel-bloque{background:#ffb74d;color:#111;font-weight:bold}
+  .dic-panel{background:#181818;border:1px solid #333;border-radius:6px;padding:14px;overflow:auto;display:flex;flex-direction:column;gap:10px}
+  .dic-head{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid #333;padding-bottom:8px}
+  .dic-word{font-size:1.25em;color:#4fc3f7;font-weight:bold}
+  .dic-badge{font-size:.75em;background:#263238;color:#81c784;padding:2px 8px;border-radius:999px;white-space:nowrap}
+  .dic-trad{font-size:1em;color:#fff;font-weight:600}
+  .dic-desc{font-size:.88em;color:#cfd8dc;line-height:1.45;background:#141414;border-left:3px solid #4fc3f7;padding:8px 10px;border-radius:0 4px 4px 0}
+  .dic-tabla{width:100%;border-collapse:collapse;font-size:.85em}
+  .dic-tabla th,.dic-tabla td{border-bottom:1px solid #2c2c2c;padding:5px 6px;text-align:left;vertical-align:top}
+  .dic-tabla th{color:#aaa;width:38%}
+  .dic-nota{font-size:.78em;color:#888}
+
+  .box-panel{background:#141414;border:1px solid #2d2d2d;border-radius:6px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+  .box-lbl{font-size:.74em;color:#4fc3f7;text-transform:uppercase;letter-spacing:.04em}
+  .box-en{font-size:.92em;color:#cfd8dc;line-height:1.45}
+  .box-es{font-size:1em;color:#fff;font-weight:600;line-height:1.45}
+  .expresion-tag{font-size:.82em;color:#ffb74d;background:#2a1d08;border:1px solid #6d4c16;border-radius:5px;padding:6px 8px}
+
+  .desglose-grid{display:flex;flex-wrap:wrap;gap:6px}
+  .chip-pal{background:#1e262c;border:1px solid #37474f;border-radius:6px;padding:5px 8px;font-size:.8em;line-height:1.25}
+  .chip-pal strong{color:#4fc3f7;display:block}
+  .chip-pal span{color:#eceff1}
+
+  @media (max-width:820px){
+    .cuentos-grid{grid-template-columns:1fr;grid-template-rows:1.2fr 1fr}
+  }
+  @media (max-height:500px){
+    body{padding:4px;gap:3px}
+    h1{display:none}
+    .valor{font-size:1.4em}
+    .fila{gap:20px}
+    #cont{gap:3px}
+  }
+</style>
+</head>
+<body>
+  <nav class="nav-tabs">
+    <button class="tab-btn act" data-tab="medidor">⚡ Medidor AC</button>
+    <button class="tab-btn" data-tab="cuentos">📖 Cuentos en inglés</button>
+  </nav>
+
+  <!-- ================= VISTA MEDIDOR ================= -->
+  <section id="vistaMedidor">
+    <h1>Medidor AC - ESP32-C3</h1>
+    <div class="fila">
+      <div class="caja"><span class="etq">RMS</span><span class="valor" id="rms">--</span></div>
+      <div class="caja"><span class="etq">Máx </span><span class="valor" id="vmax" style="color:#81c784">--</span></div>
+      <div class="caja"><span class="etq">Mín </span><span class="valor" id="vmin" style="color:#ffb74d">--</span></div>
+    </div>
+    <div id="alarma">Esperando datos...</div>
+    <div id="eventos">Bajas: 0 · Altas: 0</div>
+    <div id="cont">
+      <div class="panel" id="pSenal"><canvas id="cSenal"></canvas></div>
+      <div class="panel" id="pFft"><canvas id="cFft"></canvas></div>
+    </div>
+    <details id="registro">
+      <summary>Ver registro de eventos</summary>
+      <select id="periodo">
+        <option value="1">Hoy</option>
+        <option value="7">Últimos 7 días</option>
+        <option value="30">Últimos 30 días</option>
+      </select>
+      <span id="total"></span>
+      <div id="tabla"></div>
+    </details>
+
+    <div class="ctl">
+      <button id="bSonido">🔕 Sonido: OFF</button>
+      <span id="temp" class="etq">Chip: -- °C</span>
+      <span id="estado">--</span>
+    </div>
+  </section>
+
+  <!-- ================= VISTA CUENTOS ================= -->
+  <section id="vistaCuentos">
+    <div class="cuentos-bar">
+      <div>
+        <label for="selCuento">Cuento:</label>
+        <select id="selCuento"></select>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <button id="btnLimpiarSel">✕ Limpiar</button>
+        <button id="btnLeerCuento">🔊 Leer cuento</button>
+        <button id="btnDetenerVoz">⏹ Detener</button>
+      </div>
+    </div>
+
+    <div class="cuentos-grid">
+      <article class="cuento-texto" id="contenidoCuento"></article>
+      <aside class="dic-panel" id="panelDic">
+        <div class="dic-head">
+          <span class="dic-word" id="dicPalabra">Toca una palabra</span>
+          <span class="dic-badge" id="dicTipo">---</span>
+        </div>
+        <div class="dic-trad" id="dicTraduccion">Las palabras con línea punteada ámbar se expanden solas a su expresión completa.</div>
+        <div class="dic-desc" id="dicDescripcion" style="display:none"></div>
+        <button id="btnPronunciar" style="display:none;align-self:flex-start">🔊 Pronunciar</button>
+        <div id="expresionBox" class="expresion-tag" style="display:none"></div>
+        <div id="dicConjugaciones"></div>
+
+        <div class="box-panel" id="boxConjunto" style="display:none">
+          <div class="box-lbl">Traducción del conjunto detectado</div>
+          <div class="box-en" id="conjuntoEn"></div>
+          <div class="box-es" id="conjuntoEs">Consultando...</div>
+        </div>
+
+        <div class="box-panel" id="boxDesglose" style="display:none">
+          <div class="box-lbl">Palabra por palabra (referencia literal)</div>
+          <div class="desglose-grid" id="desgloseGrid"></div>
+        </div>
+
+        <div class="box-panel" id="boxOracion" style="display:none">
+          <div class="box-lbl">Oración completa en contexto</div>
+          <div class="box-en" id="oracionEn"></div>
+          <div class="box-es" id="oracionEs">Consultando...</div>
+        </div>
+
+        <div class="dic-nota" id="dicNota">Puedes agregar más expresiones en EXPRESIONES_ES dentro del código.</div>
+      </aside>
+    </div>
+  </section>
+
+<script>
+// ---------- Navegación entre pestañas ----------
+const tabs = document.querySelectorAll('.tab-btn');
+const vistaMedidor = document.getElementById('vistaMedidor');
+const vistaCuentos = document.getElementById('vistaCuentos');
+
+tabs.forEach(btn => {
+  btn.addEventListener('click', () => {
+    const tab = btn.dataset.tab;
+    tabs.forEach(b => b.classList.toggle('act', b === btn));
+    vistaMedidor.style.display = tab === 'medidor' ? 'flex' : 'none';
+    vistaCuentos.style.display = tab === 'cuentos' ? 'flex' : 'none';
+    if(tab === 'medidor'){
+      ajustar(cS, ctxS, pS, dibujarSenal);
+      ajustar(cF, ctxF, pF, dibujarFft);
+    }else{
+      window.speechSynthesis?.cancel();
+    }
+  });
+});
+
+// ---------- Supabase (Medidor AC) ----------
+const URL_BASE = 'https://ksdugghbjsapiikwmqle.supabase.co/rest/v1/';
+const KEY = 'sb_publishable_YUg-2KqqqPXdFbCZy8BYoQ_RzVe6yUj';
+const PERIODO_MS = 1000;
+
+const FS = 1200, VENTANA_S = 0.2, N = VENTANA_S * FS, VMAX = 200, FACTOR = 752;
+const NFFT = 1024, F_RED = 60, V_BAJO = 100, V_ALTO = 130, HIST_V = 2, VENTANA_MM_S = 10;
+
+const cS = document.getElementById('cSenal'), cF = document.getElementById('cFft');
+const pS = document.getElementById('pSenal'), pF = document.getElementById('pFft');
+const ctxS = cS.getContext('2d'), ctxF = cF.getContext('2d');
+const estado = document.getElementById('estado');
+const M = {izq:46, der:10, arr:8, aba:18};
+
+let datos = [], esp = null, picos = [], thd = null, fallos = 0;
+
+function ajustar(cv, ctx, panel, dibujar){
+  const r = panel.getBoundingClientRect();
+  if(r.width < 2 || r.height < 2) return;
+  const dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  dibujar();
+}
+function observar(cv, ctx, panel, dibujar){
+  const f = () => ajustar(cv, ctx, panel, dibujar);
+  if(window.ResizeObserver) new ResizeObserver(f).observe(panel);
+  window.addEventListener('resize', f);
+  window.addEventListener('orientationchange', () => setTimeout(f, 200));
+  f();
+}
+
+function dibujarSenal(){
+  const W = cS.clientWidth, H = cS.clientHeight, w = W - M.izq - M.der, h = H - M.arr - M.aba;
+  if(w < 10 || h < 10) return;
+  const ctx = ctxS; ctx.clearRect(0,0,W,H); ctx.font = '11px Arial'; ctx.textAlign = 'right'; ctx.lineWidth = 1;
+  for(let k=0; k<=8; k++){
+    const v = -VMAX + k * (VMAX/4), y = M.arr + h - ((v + VMAX) / (2*VMAX)) * h;
+    ctx.strokeStyle = (k==4) ? '#555' : '#222'; ctx.beginPath(); ctx.moveTo(M.izq,y); ctx.lineTo(M.izq+w,y); ctx.stroke();
+    ctx.fillStyle = '#888'; ctx.fillText(v.toFixed(0)+' V', M.izq-5, y+4);
+  }
+  ctx.textAlign = 'center'; ctx.fillStyle = '#888';
+  ctx.fillText('-' + VENTANA_S + ' s', M.izq + 15, H-4); ctx.fillText('ahora', M.izq + w - 15, H-4);
+  const total = datos.length; if(total < 2) return;
+  let start = Math.max(0, total - N);
+  if(total >= N + 12){
+    const iMax = total - 1 - N, iMin = Math.max(2, iMax - 60);
+    for(let i = iMax; i >= iMin; i--){
+      if(datos[i-2] < 0 && datos[i-1] < 0 && datos[i] >= 0){ start = (i - 1) + (-datos[i-1]) / (datos[i] - datos[i-1]); break; }
+    }
+  }
+  const yDe = v => M.arr + h/2 - (v / 1000 * FACTOR / VMAX) * (h/2);
+  const xDe = i => M.izq + (i - start) / N * w;
+  ctx.save(); ctx.beginPath(); ctx.rect(M.izq, M.arr, w, h); ctx.clip();
+  ctx.strokeStyle = '#4fc3f7'; ctx.lineWidth = 1.5; ctx.lineJoin = 'round'; ctx.beginPath();
+  const iIni = Math.max(0, Math.floor(start) - 1), iFin = Math.min(total - 1, Math.ceil(start + N) + 1), SUB = 8;
+  for(let i = iIni; i < iFin; i++){
+    const p0 = datos[Math.max(0, i - 1)], p1 = datos[i], p2 = datos[i + 1], p3 = datos[Math.min(total - 1, i + 2)];
+    for(let s = 0; s < SUB; s++){
+      const t = s / SUB, t2 = t*t, t3 = t2*t;
+      const v = 0.5 * ((2*p1) + (-p0 + p2)*t + (2*p0 - 5*p1 + 4*p2 - p3)*t2 + (-p0 + 3*p1 - 3*p2 + p3)*t3);
+      const x = xDe(i + t), y = yDe(v);
+      if(i === iIni && s === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+  }
+  ctx.lineTo(xDe(iFin), yDe(datos[iFin])); ctx.stroke(); ctx.restore();
+}
+
+const A0 = 0.21557895, ventana = new Float64Array(NFFT);
+for(let n=0; n<NFFT; n++){
+  const x = 2*Math.PI*n/NFFT;
+  ventana[n] = A0 - 0.41663158*Math.cos(x) + 0.277263158*Math.cos(2*x) - 0.083578947*Math.cos(3*x) + 0.006947368*Math.cos(4*x);
+}
+const re = new Float64Array(NFFT), im = new Float64Array(NFFT), rev = new Uint16Array(NFFT);
+const cosT = new Float64Array(NFFT/2), sinT = new Float64Array(NFFT/2);
+(function(){
+  const bits = Math.log2(NFFT);
+  for(let i=0; i<NFFT; i++){ let r=0; for(let b=0; b<bits; b++) if(i&(1<<b)) r |= 1<<(bits-1-b); rev[i]=r; }
+  for(let k=0; k<NFFT/2; k++){ cosT[k]=Math.cos(2*Math.PI*k/NFFT); sinT[k]=-Math.sin(2*Math.PI*k/NFFT); }
+})();
+function fft(){
+  for(let i=0; i<NFFT; i++){ const j=rev[i]; if(j>i){ let t=re[i];re[i]=re[j];re[j]=t; t=im[i];im[i]=im[j];im[j]=t; } }
+  for(let size=2; size<=NFFT; size<<=1){
+    const half=size>>1, paso=NFFT/size;
+    for(let i=0; i<NFFT; i+=size){
+      for(let j=0,k=0; j<half; j++,k+=paso){
+        const a=i+j, b=a+half, tr=re[b]*cosT[k]-im[b]*sinT[k], ti=re[b]*sinT[k]+im[b]*cosT[k];
+        re[b]=re[a]-tr; im[b]=im[a]-ti; re[a]+=tr; im[a]+=ti;
+      }
+    }
+  }
+}
+function calcularFft(){
+  if(datos.length < NFFT){ esp=null; picos=[]; thd=null; dibujarFft(); return; }
+  const ini = datos.length - NFFT; let media=0;
+  for(let i=0; i<NFFT; i++) media += datos[ini+i]; media /= NFFT;
+  for(let i=0; i<NFFT; i++){ re[i]=(datos[ini+i]-media)*ventana[i]; im[i]=0; }
+  fft();
+  const maxK = NFFT/2; esp = new Float64Array(maxK+1);
+  for(let k=1; k<=maxK; k++) esp[k] = (2*Math.hypot(re[k],im[k])/(NFFT*A0)) / Math.SQRT2 / 1000 * FACTOR;
+  analizar(); dibujarFft();
+}
+function analizar(){
+  const maxK=NFFT/2, piso=0.003*FACTOR; let mx=0;
+  for(let k=3; k<maxK; k++) if(esp[k]>mx) mx=esp[k];
+  const cand=[]; for(let k=3; k<maxK; k++) if(esp[k]>esp[k-1]&&esp[k]>=esp[k+1]&&esp[k]>piso&&esp[k]>0.02*mx) cand.push(k);
+  cand.sort((a,b)=>esp[b]-esp[a]);
+  const acept=[]; for(const k of cand){ const f=k*FS/NFFT; if(acept.every(p=>Math.abs(p.f-f)>10)) acept.push({f,a:esp[k]}); if(acept.length>=8) break; }
+  picos=[]; thd=null; if(!acept.length) return;
+  const cerca=acept.filter(p=>p.f>=45&&p.f<=75).sort((a,b)=>b.a-a.a), f1=cerca.length?cerca[0]:acept[0];
+  for(const p of acept){ p.n=Math.max(1,Math.round(p.f/f1.f)); p.pct=p.a/f1.a*100; }
+  picos=acept.slice(0,5); let s=0;
+  for(const p of acept) if(p.n>=2&&p.n<=4&&Math.abs(p.f-p.n*f1.f)<8) s+=p.a*p.a;
+  thd=Math.sqrt(s)/f1.a*100;
+}
+function dibujarFft(){
+  const W=cF.clientWidth, H=cF.clientHeight, w=W-M.izq-M.der, h=H-M.arr-M.aba;
+  if(w<10||h<10) return;
+  const ctx=ctxF; ctx.clearRect(0,0,W,H); ctx.font='11px Arial';
+  if(!esp){ ctx.fillStyle='#888'; ctx.textAlign='center'; ctx.fillText('Acumulando datos para la FFT...',W/2,H/2); return; }
+  const maxK=NFFT/2; let mx=0; for(let k=3; k<=maxK; k++) if(esp[k]>mx) mx=esp[k];
+  const ymax=Math.max(mx*1.25,0.01*FACTOR), fmax=FS/2;
+  ctx.textAlign='right'; ctx.lineWidth=1;
+  for(let k=0; k<=4; k++){
+    const v=ymax*k/4, y=M.arr+h-(v/ymax)*h;
+    ctx.strokeStyle='#222'; ctx.beginPath(); ctx.moveTo(M.izq,y); ctx.lineTo(M.izq+w,y); ctx.stroke();
+    ctx.fillStyle='#888'; ctx.fillText(v.toFixed(v<10?2:1)+' V',M.izq-5,y+4);
+  }
+  for(let f=0; f<=fmax; f+=(w<500?2*F_RED:F_RED)){
+    const x=M.izq+f/fmax*w;
+    ctx.strokeStyle='#222'; ctx.beginPath(); ctx.moveTo(x,M.arr); ctx.lineTo(x,M.arr+h); ctx.stroke();
+    ctx.fillStyle='#888'; ctx.textAlign=(f==0)?'left':(f>=fmax?'right':'center'); ctx.fillText(f+' Hz',x,H-4);
+  }
+  const yDe=v=>M.arr+h-(v/ymax)*h, xDe=k=>M.izq+(k*FS/NFFT)/fmax*w;
+  ctx.beginPath(); ctx.moveTo(M.izq,M.arr+h);
+  for(let k=1; k<=maxK; k++) ctx.lineTo(xDe(k),yDe(esp[k]));
+  ctx.lineTo(M.izq+w,M.arr+h); ctx.closePath(); ctx.fillStyle='rgba(79,195,247,0.25)'; ctx.fill();
+  ctx.strokeStyle='#4fc3f7'; ctx.lineWidth=1.2; ctx.beginPath();
+  for(let k=1; k<=maxK; k++){ if(k==1) ctx.moveTo(xDe(k),yDe(esp[k])); else ctx.lineTo(xDe(k),yDe(esp[k])); }
+  ctx.stroke();
+  ctx.fillStyle='#ffb300';
+  for(const p of picos){ const x=M.izq+p.f/fmax*w; ctx.beginPath(); ctx.arc(x,yDe(p.a),3,0,2*Math.PI); ctx.fill(); }
+  const lineas=picos.map(p=>p.n+'º  '+p.f.toFixed(0)+' Hz  '+p.a.toFixed(2)+' V  '+p.pct.toFixed(0)+' %');
+  if(thd!==null) lineas.push('THD (2º-4º): '+thd.toFixed(1)+' %');
+  const mostrar=lineas.slice(0,Math.max(0,Math.floor((h-6)/14)));
+  if(mostrar.length){
+    ctx.font='12px Arial'; const ancho=200,x0=M.izq+w-ancho-4,y0=M.arr+4;
+    ctx.fillStyle='rgba(0,0,0,0.7)'; ctx.fillRect(x0,y0,ancho,mostrar.length*14+4);
+    ctx.textAlign='left'; ctx.fillStyle='#ddd'; mostrar.forEach((t,i)=>ctx.fillText(t,x0+6,y0+13+i*14));
+  }
+}
+
+const REPETIR_SONIDO_MS=2000; let audio=null, sonidoOn=false;
+function tono(f,d,t){ const o=audio.createOscillator(),g=audio.createGain(); o.type='square'; o.frequency.value=f; g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(0.25,t+0.01); g.gain.exponentialRampToValueAtTime(0.0001,t+d); o.connect(g); g.connect(audio.destination); o.start(t); o.stop(t+d+0.02); }
+function sonar(tipo){ if(!sonidoOn||!audio) return; const t=audio.currentTime; if(tipo>0){ for(let i=0;i<3;i++) tono(1200,0.12,t+i*0.18); } else{ tono(500,0.25,t); tono(330,0.35,t+0.3); } }
+const bSon=document.getElementById('bSonido');
+bSon.addEventListener('click',()=>{ if(!audio) audio=new(window.AudioContext||window.webkitAudioContext)(); if(audio.state==='suspended') audio.resume(); sonidoOn=!sonidoOn; bSon.textContent=sonidoOn?'🔔 Sonido: ON':'🔕 Sonido: OFF'; bSon.classList.toggle('act',sonidoOn); if(sonidoOn) tono(880,0.1,audio.currentTime); });
+
+let est=0,nBajos=0,nAltos=0,extremo=0,tIniEv=0,ultimoEv='',tUltBeep=-Infinity;
+function revisarEventos(rms){
+  if(rms==null||isNaN(rms)) return;
+  const ahora=performance.now(), bajo=rms<(est===-1?V_BAJO+HIST_V:V_BAJO), alto=rms>(est===1?V_ALTO-HIST_V:V_ALTO), nuevo=bajo?-1:(alto?1:0);
+  if(nuevo!==est){ if(est!==0) ultimoEv=(est<0?'Subtensión ':'Sobretensión ')+extremo.toFixed(1)+' V, '+((ahora-tIniEv)/1000).toFixed(1)+' s'; if(nuevo!==0){ if(nuevo<0) nBajos++; else nAltos++; tIniEv=ahora; extremo=rms; tUltBeep=-Infinity; } est=nuevo; }
+  else if(est<0&&rms<extremo) extremo=rms; else if(est>0&&rms>extremo) extremo=rms;
+  if(est!==0&&ahora-tUltBeep>REPETIR_SONIDO_MS){ sonar(est); tUltBeep=ahora; }
+  const al=document.getElementById('alarma');
+  if(est<0){ al.className='bajo'; al.textContent='⚠ SUBTENSIÓN: '+rms.toFixed(1)+' V'; }
+  else if(est>0){ al.className='alto'; al.textContent='⚠ SOBRETENSIÓN: '+rms.toFixed(1)+' V'; }
+  else{ al.className=''; al.textContent='Tensión normal ('+V_BAJO+'–'+V_ALTO+' V)'; }
+  document.getElementById('eventos').textContent='Bajas: '+nBajos+' · Altas: '+nAltos+(ultimoEv?' · Último: '+ultimoEv:'');
+}
+
+let ultimoId=0,ultimaOnda='',tNuevo=performance.now();
+async function pedir(ruta){ const ctrl=new AbortController(),to=setTimeout(()=>ctrl.abort(),5000); try{ const r=await fetch(URL_BASE+ruta,{headers:{apikey:KEY},cache:'no-store',signal:ctrl.signal}); if(!r.ok) throw new Error('HTTP '+r.status); return await r.json(); }finally{ clearTimeout(to); } }
+async function leer(){
+  const t0=performance.now();
+  try{
+    const [filas,onda]=await Promise.all([pedir('mediciones?select=*&order=creado.desc&limit=10'),pedir('onda?select=actualizado,muestras')]);
+    if(filas.length){
+      const u=filas[0], nuevas=ultimoId?filas.filter(f=>f.id>ultimoId).reverse():[u];
+      for(const f of nuevas) revisarEventos(f.rms);
+      if(u.id!==ultimoId) tNuevo=performance.now(); ultimoId=u.id;
+      const rec=filas.filter(f=>new Date(u.creado)-new Date(f.creado)<VENTANA_MM_S*1000);
+      document.getElementById('rms').textContent=u.rms.toFixed(1)+' V';
+      if(u.temp_chip!=null){ const t=document.getElementById('temp'); t.textContent='Chip: '+u.temp_chip.toFixed(1)+' °C'; t.style.color=u.temp_chip>80?'#ff5252':(u.temp_chip>65?'#ffb74d':'#aaa'); }
+      document.getElementById('vmax').textContent=Math.max(...rec.map(f=>f.rms_max)).toFixed(1)+' V';
+      document.getElementById('vmin').textContent=Math.min(...rec.map(f=>f.rms_min)).toFixed(1)+' V';
+    }
+    if(onda.length&&onda[0].actualizado!==ultimaOnda){ ultimaOnda=onda[0].actualizado; datos=onda[0].muestras; dibujarSenal(); calcularFft(); }
+    const sinDatos=performance.now()-tNuevo>10000;
+    estado.textContent=sinDatos?'El medidor no está enviando datos':'red '+Math.round(performance.now()-t0)+' ms · fallos '+fallos;
+    estado.className=sinDatos?'mal':'';
+  }catch(e){ fallos++; estado.textContent='sin respuesta ('+e.message+') · fallos '+fallos; estado.className='mal'; }
+  setTimeout(leer,Math.max(0,PERIODO_MS-(performance.now()-t0)));
+}
+const registro=document.getElementById('registro'),periodo=document.getElementById('periodo');
+async function cargarEventos(){
+  if(!registro.open) return;
+  const desde=new Date(); desde.setHours(0,0,0,0); desde.setDate(desde.getDate()-(periodo.value-1));
+  try{
+    const ev=await pedir('eventos?select=*&order=inicio.desc&limit=1000&inicio=gte.'+desde.toISOString());
+    document.getElementById('total').textContent=ev.length+' eventos';
+    const filas=ev.map(e=>{ const d=new Date(e.inicio),dur=Math.round((new Date(e.fin)-d)/1000)+1; return '<tr><td>'+d.toLocaleDateString('es-CO')+'</td><td>'+d.toLocaleTimeString('es-CO')+'</td><td style="color:'+(e.tipo==='baja'?'#ffb74d':'#ff8a80')+'">'+(e.tipo==='baja'?'Subtensión':'Sobretensión')+'</td><td>'+e.extremo.toFixed(1)+' V</td><td>'+dur+' s</td></tr>'; }).join('');
+    document.getElementById('tabla').innerHTML=ev.length?'<table><tr><th>Día</th><th>Hora</th><th>Tipo</th><th>Voltaje</th><th>Duración</th></tr>'+filas+'</table>':'Sin eventos en este periodo';
+  }catch(err){ document.getElementById('tabla').textContent='No se pudo cargar: '+err.message; }
+}
+registro.addEventListener('toggle',cargarEventos); periodo.addEventListener('change',cargarEventos); setInterval(cargarEventos,10000);
+observar(cS,ctxS,pS,dibujarSenal); observar(cF,ctxF,pF,dibujarFft); leer();
+
+// ---------- Cuentos interactivos (Expansión automática por palabra) ----------
+const CUENTOS = [
+  {
+    titulo: 'Little Red Riding Hood (Caperucita Roja)',
+    parrafos: [
+      'Once upon a time, there was a sweet, cheerful girl whom everyone called Little Red Riding Hood, because her grandmother had given her a red velvet hooded cape that she never took off.',
+      'One morning, her mother called her and said: "Your grandmother is sick and weak. Take this basket with freshly baked bread, a little butter, and a bottle of wine. Go visit her, but don\'t stop along the way or talk to strangers."',
+      '"Yes, Mom, I\'ll go right away," Little Red Riding Hood promised, and set off down the path that wound through the forest.',
+      'Halfway there, a clever wolf stepped out from behind the trees. "Good morning, Little Red Riding Hood," he said in a soft voice. "Where are you going so early?"'
+    ]
+  },
+  {
+    titulo: 'The Fox and the Grapes (La zorra y las uvas)',
+    parrafos: [
+      'One hot afternoon, a hungry fox walked through the orchard and saw ripe grapes hanging high on a vine. He jumped and tried to reach them, but he could not.'
+    ]
+  }
+];
+
+// Diccionario interno de expresiones que cambian su sentido si se leen sueltas
+const EXPRESIONES_ES = {
+  'once upon a time': { trad: 'Había una vez', desc: 'Fórmula de inicio de cuentos; si se traduce palabra por palabra pierde el sentido.' },
+  'little red riding hood': { trad: 'Caperucita Roja', desc: 'Nombre propio del personaje. Literalmente diría "pequeña roja montando capucha".' },
+  'took off': { trad: 'se quitó (ropa) / despegó', desc: 'Phrasal verb de "take off"; distinto de "take" por separado.' },
+  'take off': { trad: 'quitarse / despegar', desc: 'Verbo compuesto; cambia mucho frente al significado aislado de "take".' },
+  'set off': { trad: 'partió / echó a andar', desc: 'Indica iniciar un viaje o caminata.' },
+  'right away': { trad: 'enseguida / de inmediato', desc: 'Expresión adverbial de rapidez.' },
+  'along the way': { trad: 'por el camino', desc: 'Durante el trayecto.' },
+  'stepped out': { trad: 'salió / apareció', desc: 'Salir de un lugar o escondite.' },
+  'good morning': { trad: 'buenos días', desc: 'Saludo matutino.' },
+  'could not': { trad: 'no pudo / no podía', desc: 'Pasado negativo de "can".' }
+};
+
+const PALABRAS_DB = {
+  sweet: { tipo:'Adjetivo', es:'dulce / tierno', desc:'Describe sabor agradable o carácter cariñoso.', var:'En tono coloquial también puede significar "genial".' },
+  cheerful: { tipo:'Adjetivo', es:'alegre / animoso', desc:'Que muestra buen humor y energía.' },
+  girl: { tipo:'Sustantivo', es:'niña / chica', desc:'Persona joven de sexo femenino.' },
+  grandmother: { tipo:'Sustantivo', es:'abuela', desc:'Madre del padre o de la madre.' },
+  basket: { tipo:'Sustantivo', es:'canasta / cesta', desc:'Recipiente tejido para transportar objetos o comida.' },
+  forest: { tipo:'Sustantivo', es:'bosque', desc:'Área extensa cubierta de árboles.' },
+  wolf: { tipo:'Sustantivo', es:'lobo', desc:'Mamífero carnívoro salvaje.' },
+  fox: { tipo:'Sustantivo', es:'zorra / zorro', desc:'Mamífero astuto de cola frondosa.' },
+  grapes: { tipo:'Sustantivo', es:'uvas', desc:'Fruto que crece en racimos.' }
+};
+
+const VERBOS_DB = {
+  be:      {es:'ser / estar', desc:'Verbo base de existencia o estado.', var:'Cambia a am/is/are en presente y was/were en pasado.', past:'was / were', pres:'am / is / are', fut:'will be', pp:'been'},
+  have:    {es:'tener / haber', desc:'Indica posesión o auxiliar de tiempos perfectos.', var:'Con "to" (have to) expresa obligación.', past:'had', pres:'have / has', fut:'will have', pp:'had'},
+  do:      {es:'hacer', desc:'Acción general o auxiliar.', var:'No siempre se traduce en preguntas o negaciones.', past:'did', pres:'do / does', fut:'will do', pp:'done'},
+  say:     {es:'decir', desc:'Expresar palabras o ideas.', var:'En narraciones suele ir seguido de cita directa.', past:'said', pres:'say / says', fut:'will say', pp:'said'},
+  go:      {es:'ir', desc:'Desplazarse de un lugar a otro.', var:'Con partículas forma phrasal verbs.', past:'went', pres:'go / goes', fut:'will go', pp:'gone / been'},
+  give:    {es:'dar', desc:'Entregar algo a alguien.', var:'También "ceder" o "causar".', past:'gave', pres:'give / gives', fut:'will give', pp:'given'},
+  take:    {es:'tomar / llevar', desc:'Agarrar o transportar.', var:'En "take off" cambia drásticamente.', past:'took', pres:'take / takes', fut:'will take', pp:'taken'},
+  call:    {es:'llamar', desc:'Dirigirse a alguien o nombrar.', var:'"Be called" equivale a "llamarse".', past:'called', pres:'call / calls', fut:'will call', pp:'called'},
+  promise: {es:'prometer', desc:'Comprometerse a cumplir algo.', var:'Funciona como verbo y sustantivo.', past:'promised', pres:'promise / promises', fut:'will promise', pp:'promised'},
+  step:    {es:'dar un paso / salir', desc:'Mover el pie para avanzar.', var:'"Step out" = salir o asomarse.', past:'stepped', pres:'step / steps', fut:'will step', pp:'stepped'},
+  walk:    {es:'caminar', desc:'Andar a pie.', var:'También "paseo".', past:'walked', pres:'walk / walks', fut:'will walk', pp:'walked'},
+  see:     {es:'ver', desc:'Percibir con la vista.', var:'También "entender".', past:'saw', pres:'see / sees', fut:'will see', pp:'seen'},
+  jump:    {es:'saltar', desc:'Impulsarse en el aire.', var:'También "subir de golpe".', past:'jumped', pres:'jump / jumps', fut:'will jump', pp:'jumped'},
+  try:     {es:'intentar / probar', desc:'Hacer un esfuerzo o testear.', var:'"Try to" = intentar; "try on" = probarse.', past:'tried', pres:'try / tries', fut:'will try', pp:'tried'},
+  reach:   {es:'alcanzar / llegar', desc:'Estirar o lograr tocar algo.', var:'También "contactar".', past:'reached', pres:'reach / reaches', fut:'will reach', pp:'reached'}
+};
+
+const FORMA_A_BASE = {
+  am:'be',is:'be',are:'be',was:'be',were:'be',been:'be',has:'have',had:'have',does:'do',did:'do',done:'do',
+  says:'say',said:'say',goes:'go',went:'go',gone:'go',given:'give',gave:'give',took:'take',taken:'take',
+  called:'call',promised:'promise',stepped:'step',walked:'walk',saw:'see',jumped:'jump',tried:'try',reached:'reach'
+};
+
+const selCuento = document.getElementById('selCuento');
+const contenidoCuento = document.getElementById('contenidoCuento');
+const btnLimpiarSel = document.getElementById('btnLimpiarSel');
+const dicPalabra = document.getElementById('dicPalabra');
+const dicTipo = document.getElementById('dicTipo');
+const dicTraduccion = document.getElementById('dicTraduccion');
+const dicDescripcion = document.getElementById('dicDescripcion');
+const dicConjugaciones = document.getElementById('dicConjugaciones');
+const dicNota = document.getElementById('dicNota');
+const btnPronunciar = document.getElementById('btnPronunciar');
+const expresionBox = document.getElementById('expresionBox');
+const boxConjunto = document.getElementById('boxConjunto');
+const conjuntoEn = document.getElementById('conjuntoEn');
+const conjuntoEs = document.getElementById('conjuntoEs');
+const boxDesglose = document.getElementById('boxDesglose');
+const desgloseGrid = document.getElementById('desgloseGrid');
+const boxOracion = document.getElementById('boxOracion');
+const oracionEn = document.getElementById('oracionEn');
+const oracionEs = document.getElementById('oracionEs');
+
+let cuentosParseados = [];
+let spansPorOracion = new Map();
+let palabraActual = '';
+const cacheTrad = new Map();
+
+// Ordenar expresiones de más larga a más corta para priorizar coincidencias completas
+const EXPRESIONES_ORDENADAS = Object.entries(EXPRESIONES_ES)
+  .map(([frase, info]) => ({ frase, tokens: frase.split(/\s+/), ...info }))
+  .sort((a, b) => b.tokens.length - a.tokens.length);
+
+CUENTOS.forEach((c, i) => {
+  const op = document.createElement('option');
+  op.value = i; op.textContent = c.titulo;
+  selCuento.appendChild(op);
+});
+
+function partirEnOraciones(parrafo){
+  return parrafo.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g) || [parrafo];
+}
+
+function detectarBloquesEnOracion(oracion, spans){
+  const mapaSpans = new Map(); // posToken -> { frase, info, indices[] }
+  const tokens = spans.map(s => s.dataset.w.toLowerCase());
+
+  for(const exp of EXPRESIONES_ORDENADAS){
+    const len = exp.tokens.length;
+    for(let i = 0; i <= tokens.length - len; i++){
+      let coincide = true;
+      for(let k = 0; k < len; k++){
+        if(tokens[i + k] !== exp.tokens[k]){ coincide = false; break; }
+      }
+      if(!coincide) continue;
+      const indices = Array.from({ length: len }, (_, k) => i + k);
+      if(indices.some(idx => mapaSpans.has(idx))) continue;
+      const bloque = { frase: exp.frase, info: exp, indices };
+      indices.forEach(idx => mapaSpans.set(idx, bloque));
+    }
+  }
+  return mapaSpans;
+}
+
+function renderCuento(idx){
+  const c = CUENTOS[idx];
+  cuentosParseados = [];
+  spansPorOracion = new Map();
+  let gIdx = 0;
+
+  contenidoCuento.innerHTML = c.parrafos.map(p => {
+    const oraciones = partirEnOraciones(p);
+    const htmlOraciones = oraciones.map(or => {
+      const idOr = gIdx++;
+      cuentosParseados[idOr] = or.trim();
+      let pIdx = 0;
+      const htmlPalabras = or.replace(/([A-Za-z']+)/g, m => {
+        const i = pIdx++;
+        return `<span class="pal" data-p="${i}" data-w="${m}" data-or="${idOr}">${m}</span>`;
+      });
+      return `<span class="or" data-or="${idOr}">${htmlPalabras}</span>`;
+    }).join(' ');
+    return `<p>${htmlOraciones}</p>`;
+  }).join('');
+
+  // Marcar visualmente qué palabras pertenecen a un bloque automático
+  contenidoCuento.querySelectorAll('.or').forEach(orEl => {
+    const idOr = Number(orEl.dataset.or);
+    const spans = [...orEl.querySelectorAll('.pal')];
+    const bloques = detectarBloquesEnOracion(cuentosParseados[idOr], spans);
+    spansPorOracion.set(idOr, { spans, bloques });
+    bloques.forEach((bloque, idxToken) => {
+      spans[idxToken]?.classList.add('es-bloque');
+    });
+  });
+}
+
+function limpiarSeleccion(){
+  contenidoCuento.querySelectorAll('.pal.sel, .pal.sel-bloque').forEach(el => {
+    el.classList.remove('sel', 'sel-bloque');
+  });
+}
+
+function resolverBaseVerbo(w){
+  const low = w.toLowerCase();
+  if(VERBOS_DB[low]) return low;
+  if(FORMA_A_BASE[low]) return FORMA_A_BASE[low];
+  if(low.endsWith('ied') && VERBOS_DB[low.slice(0,-3)+'y']) return low.slice(0,-3)+'y';
+  if(low.endsWith('ed') && VERBOS_DB[low.slice(0,-2)]) return low.slice(0,-2);
+  if(low.endsWith('ing') && VERBOS_DB[low.slice(0,-3)]) return low.slice(0,-3);
+  return null;
+}
+
+async function traducirTexto(texto){
+  const limpio = texto.trim();
+  if(!limpio) return '';
+  const key = limpio.toLowerCase();
+  if(cacheTrad.has(key)) return cacheTrad.get(key);
+  try{
+    const r = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(limpio)}&langpair=en|es`);
+    const j = await r.json();
+    const tr = j?.responseData?.translatedText || '';
+    cacheTrad.set(key, tr);
+    return tr;
+  }catch{ return ''; }
+}
+
+function renderTiempos(base, v){
+  return `
+    <table class="dic-tabla">
+      <tr><th>Infinitivo</th><td>to ${base}</td></tr>
+      <tr><th>Pasado</th><td>${v.past}</td></tr>
+      <tr><th>Presente</th><td>${v.pres}</td></tr>
+      <tr><th>Futuro</th><td>${v.fut}</td></tr>
+      <tr><th>Participio</th><td>${v.pp}</td></tr>
+    </table>`;
+}
+
+async function mostrarBloqueAutomatico(bloque, spans, oracion){
+  const grupoSpans = bloque.indices.map(i => spans[i]);
+  grupoSpans.forEach(s => s.classList.add('sel-bloque'));
+
+  const palabras = grupoSpans.map(s => s.dataset.w);
+  const frase = palabras.join(' ');
+  palabraActual = frase;
+
+  dicPalabra.textContent = frase;
+  dicTipo.textContent = 'Bloque automático';
+  dicTraduccion.textContent = bloque.info.trad;
+  dicDescripcion.style.display = 'block';
+  dicDescripcion.textContent = bloque.info.desc;
+  btnPronunciar.style.display = 'inline-block';
+  expresionBox.style.display = 'none';
+  dicConjugaciones.innerHTML = '';
+
+  boxConjunto.style.display = 'flex';
+  conjuntoEn.textContent = frase;
+  conjuntoEs.textContent = bloque.info.trad;
+
+  boxDesglose.style.display = 'flex';
+  desgloseGrid.innerHTML = palabras.map(p => `<div class="chip-pal"><strong>${p}</strong><span>...</span></div>`).join('');
+
+  const trPalabras = await Promise.all(palabras.map(p => traducirTexto(p)));
+  desgloseGrid.innerHTML = palabras.map((p, i) =>
+    `<div class="chip-pal"><strong>${p}</strong><span>${trPalabras[i] || '—'}</span></div>`
+  ).join('');
+
+  if(oracion){
+    boxOracion.style.display = 'flex';
+    oracionEn.textContent = oracion;
+    oracionEs.textContent = 'Traduciendo oración...';
+    oracionEs.textContent = (await traducirTexto(oracion)) || 'No disponible sin conexión';
+  }
+}
+
+async function mostrarPalabra(span){
+  span.classList.add('sel');
+  const raw = span.dataset.w;
+  const low = raw.toLowerCase();
+  const idOr = Number(span.dataset.or);
+  const oracion = cuentosParseados[idOr] || '';
+
+  palabraActual = raw;
+  btnPronunciar.style.display = 'inline-block';
+  boxConjunto.style.display = 'none';
+  boxDesglose.style.display = 'none';
+  expresionBox.style.display = 'none';
+  dicConjugaciones.innerHTML = '';
+  dicDescripcion.style.display = 'none';
+
+  const base = resolverBaseVerbo(low);
+  if(base && VERBOS_DB[base]){
+    const v = VERBOS_DB[base];
+    dicPalabra.textContent = raw;
+    dicTipo.textContent = 'Verbo';
+    dicTraduccion.textContent = `${v.es} (base: ${base})`;
+    dicDescripcion.style.display = 'block';
+    dicDescripcion.textContent = `${v.desc} Variaciones: ${v.var}`;
+    dicConjugaciones.innerHTML = renderTiempos(base, v);
+  }else if(PALABRAS_DB[low]){
+    const p = PALABRAS_DB[low];
+    dicPalabra.textContent = raw;
+    dicTipo.textContent = p.tipo;
+    dicTraduccion.textContent = p.es;
+    dicDescripcion.style.display = 'block';
+    dicDescripcion.textContent = `${p.desc}${p.var ? ' Variaciones: ' + p.var : ''}`;
+  }else{
+    dicPalabra.textContent = raw;
+    dicTipo.textContent = 'Palabra';
+    dicTraduccion.textContent = (await traducirTexto(raw)) || 'Ver oración completa';
+    dicDescripcion.style.display = 'block';
+    dicDescripcion.textContent = 'Traducción individual de referencia.';
+  }
+
+  if(oracion){
+    boxOracion.style.display = 'flex';
+    oracionEn.textContent = oracion;
+    oracionEs.textContent = 'Traduciendo oración...';
+    oracionEs.textContent = (await traducirTexto(oracion)) || 'No disponible sin conexión';
+  }
+}
+
+contenidoCuento.addEventListener('click', e => {
+  const span = e.target.closest('.pal');
+  if(!span) return;
+  limpiarSeleccion();
+
+  const idOr = Number(span.dataset.or);
+  const pos = Number(span.dataset.p);
+  const dataOr = spansPorOracion.get(idOr);
+  const bloque = dataOr?.bloques.get(pos);
+
+  if(bloque){
+    mostrarBloqueAutomatico(bloque, dataOr.spans, cuentosParseados[idOr] || '');
+  }else{
+    mostrarPalabra(span);
+  }
+});
+
+btnLimpiarSel.addEventListener('click', () => {
+  limpiarSeleccion();
+  boxConjunto.style.display = 'none';
+  boxDesglose.style.display = 'none';
+  expresionBox.style.display = 'none';
+  dicConjugaciones.innerHTML = '';
+  dicDescripcion.style.display = 'none';
+  dicPalabra.textContent = 'Toca una palabra';
+  dicTipo.textContent = '---';
+  dicTraduccion.textContent = 'Selección limpiada.';
+});
+
+selCuento.addEventListener('change', () => renderCuento(selCuento.value));
+
+function hablar(texto, rate = 0.95){
+  if(!('speechSynthesis' in window)) return;
+  window.speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(texto);
+  u.lang = 'en-US'; u.rate = rate;
+  window.speechSynthesis.speak(u);
+}
+btnPronunciar.addEventListener('click', () => palabraActual && hablar(palabraActual, 0.85));
+document.getElementById('btnLeerCuento').addEventListener('click', () => hablar(CUENTOS[selCuento.value].parrafos.join(' '), 0.92));
+document.getElementById('btnDetenerVoz').addEventListener('click', () => window.speechSynthesis?.cancel());
+
+renderCuento(0);
+</script>
+</body>
+</html>
